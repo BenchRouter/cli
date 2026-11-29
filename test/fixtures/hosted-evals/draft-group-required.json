@@ -1,0 +1,7 @@
+{
+  "error": {
+    "message": "A new route needs a group. Send group_id (an existing group, from list_groups) or group: { name } for a new one, at most 80 characters.",
+    "type": "benchrouter_error",
+    "code": "group_required"
+  }
+}

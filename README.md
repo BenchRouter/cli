@@ -381,7 +381,8 @@ benchrouter evals results <route-key> [--pr <number>]
 benchrouter evals model <route-key> <model-id> [--pr <number>]
 benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
 benchrouter evals overview
-benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json>
+benchrouter groups list [--json]
+benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> --group <name>
 benchrouter evals approve <draft-id> --card <card-hash> [--yes]
 benchrouter evals run <route-key> --full-refresh
 benchrouter evals retry --result-set <id> | --route <route-key>
@@ -408,6 +409,12 @@ app's stored key with the prefix shown by `keys list`. In JSON, use each
 
 `routes activity` shows the displayed tranche and the production search status.
 Their result set IDs can differ.
+
+For a new hosted eval route, use `evals draft --group <name>` to create a group
+or `--group-id <id>` to use a group with no linked repository. Find its ID with
+`benchrouter groups list`. To draft a new version of an existing route, use
+`--route` and `--parent-version` from `evals results`. See `evals draft --help`
+for case and scorer formats.
 
 `benchrouter --help` lists the customer commands. The BenchRouter-internal
 `proposals` and `admin` commands need a `bradm_` admin token and appear only under

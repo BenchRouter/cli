@@ -1,0 +1,25 @@
+{
+  "ok": true,
+  "groups": [
+    {
+      "group_id": "prod_support",
+      "name": "Support",
+      "slug": "support",
+      "repo": null,
+      "route_keys": [
+        "support/route-1"
+      ],
+      "can_change": true
+    },
+    {
+      "group_id": "prod_store",
+      "name": "Store",
+      "slug": "store",
+      "repo": "example/store",
+      "route_keys": [
+        "store/route-1"
+      ],
+      "can_change": true
+    }
+  ]
+}
