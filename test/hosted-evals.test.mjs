@@ -275,9 +275,13 @@ test("evals draft and baseline set help explain the input contracts", async () =
   for (const field of ["response_format", "reference_output", "scorer_metadata.expected", "json_structure@1", "field_match@1", "judge_compare@1", "--incumbent"]) {
     assert.ok(draft.stdout.includes(field), `Missing ${field} from evals draft help`);
   }
+  assert.match(draft.stdout, /json_exact@1\s+\{ expected, key_order\?, numbers\? \}/);
+  assert.match(draft.stdout, /tool_call_match@1\s+\{ expected, fields\? \}/);
+  assert.match(draft.stdout, /scorer_metadata\.expected_tool_calls/);
   const baseline = await runCli(["baseline", "set", "--help"]);
   assert.equal(baseline.status, 0, baseline.stderr);
-  assert.match(baseline.stdout, /frontier <route-key> --json.*production_decision\.result_set_id/);
+  assert.match(baseline.stdout, /routes catalog <route-key> --json and use\s+production_policy_evidence\.result_set_id for --result-set/);
+  assert.match(baseline.stdout, /frontier command is for repository routes only/);
 });
 
 test("evals approve needs --yes in JSON mode, then posts the card hash for the draft", async (t) => {

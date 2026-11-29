@@ -707,6 +707,19 @@ Scorer file ({ "builtin": "<id>", "params": { ... } }):
                        collapse_whitespace boolean flags.
                        Use expected: "reference" for reference_output or
                        expected: "metadata" for scorer_metadata.expected.
+  json_exact@1         { expected, key_order?, numbers? } compares the full JSON value.
+                       Use expected: "reference" for reference_output or
+                       expected: "metadata" for scorer_metadata.expected.
+                       key_order is a boolean. true (default) requires the same key order.
+                       numbers is "numeric" (default) or "exact" (same number text).
+  tool_call_match@1    { expected, fields? } compares native tool calls in reply order.
+                       Use expected: "reference" for a reply in reference_output
+                       or "metadata" for scorer_metadata.expected_tool_calls,
+                       an array of { name, arguments }.
+                       Omit fields to compare all arguments. Each field is
+                       { path: [keys or indexes], normalize? } and uses the
+                       same normalize flags as field_match@1.
+                       Put tools and any tool_choice inside input.
   judge_compare@1      { judge_model, criteria? } compares the answer with
                        reference_output. Pass the same model to --judge-model.
 
@@ -784,8 +797,9 @@ ${ACCOUNT_FLAGS}`,
   "baseline set": `Usage:
   benchrouter baseline set <route-key> --result-set <id> --model <model-id>
 
-Run benchrouter frontier <route-key> --json and use production_decision.result_set_id
-for --result-set. Pass --repo owner/repo to frontier if you are outside the route's repository.
+Run benchrouter routes catalog <route-key> --json and use
+production_policy_evidence.result_set_id for --result-set. This works for
+hosted and repository routes. The frontier command is for repository routes only.
 
 Options:
   --result-set <id>
