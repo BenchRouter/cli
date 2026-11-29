@@ -15,6 +15,8 @@ const results = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-ev
 const modelLowPass = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/model-low-pass.json"), "utf8"));
 const resultsPrView = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-pr-view.json"), "utf8"));
 const caseOutput = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/case-output-archived.json"), "utf8"));
+const groups = JSON.parse(await readFile(path.join(testDir, "fixtures/routes/groups-list.json"), "utf8"));
+const groupRequired = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/draft-group-required.json"), "utf8"));
 const token = ["--account-token", "br_ctrl_recorded_fixture"];
 const cardHash = "sha256:6c1f0e1d9a7b";
 const draftResponse = {
@@ -199,6 +201,85 @@ test("evals draft sends the cases file and scorer file as the documented draft b
   assert.equal(replay.requests.length, 1);
 });
 
+test("groups list reads group IDs in text and replays the API body in JSON", async (t) => {
+  const replay = await startServer(t, { "GET /v1/control/groups": groups });
+  const args = ["groups", "list", "--api-url", replay.url, ...token];
+  const human = await runCli(args);
+  assert.equal(human.status, 0, human.stderr);
+  assert.equal(human.stdout, [
+    "- Support (support, group_id prod_support)",
+    "- Store (store, group_id prod_store) [GitHub: example/store]",
+    ""
+  ].join("\n"));
+  const json = await runCli([...args, "--json"]);
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout), groups);
+  assert.deepEqual(replay.requests.map(({ method, url, authorization }) => ({ method, url, authorization })), [
+    { method: "GET", url: "/v1/control/groups", authorization: "Bearer br_ctrl_recorded_fixture" },
+    { method: "GET", url: "/v1/control/groups", authorization: "Bearer br_ctrl_recorded_fixture" }
+  ]);
+});
+
+test("evals draft sends the chosen group and explains the recorded missing-group refusal", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "benchrouter-draft-group-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const cases = '{"messages":[{"role":"user","content":"Classify this ticket"}],"reference_output":{"label":"billing"}}\n';
+  const scorer = { builtin: "field_match@1", params: { fields: ["label"], expected: "reference" } };
+  const casesPath = path.join(dir, "cases.jsonl");
+  const scorerPath = path.join(dir, "scorer.json");
+  await writeFile(casesPath, cases);
+  await writeFile(scorerPath, JSON.stringify(scorer));
+  const replay = await startServer(t, { "POST /v1/hosted-evals/drafts": groupRequired }, 400);
+  const args = [
+    "evals", "draft", "--name", "Ticket labels", "--cases", casesPath,
+    "--scorer", scorerPath, "--api-url", replay.url, ...token
+  ];
+  const missing = await runCli([...args, "--json"]);
+  assert.equal(missing.status, 1);
+  const { error } = JSON.parse(missing.stderr);
+  assert.equal(error.code, "group_required");
+  assert.ok(error.message.includes(groupRequired.error.message));
+  assert.match(error.message, /--group <name>.*--group-id <id>.*benchrouter groups list/);
+
+  const human = await runCli(args);
+  assert.equal(human.status, 1);
+  assert.match(human.stderr, /--group <name>.*--group-id <id>.*benchrouter groups list/);
+
+  // Use the recorded refusal to capture the outgoing bodies without creating drafts.
+  await runCli([...args, "--group", "Support desk"]);
+  await runCli([...args, "--group-id", "prod_support"]);
+  await runCli([...args, "--route", "support/labels", "--parent-version", "v1"]);
+  const body = { name: "Ticket labels", cases_jsonl: cases, scorer, judge_model: null };
+  assert.deepEqual(replay.requests.map((request) => request.body), [
+    body,
+    body,
+    { ...body, group: { name: "Support desk" } },
+    { ...body, group_id: "prod_support" },
+    { ...body, route: "support/labels", parent_version: "v1" }
+  ]);
+
+  const conflict = await runCli([...args, "--group", "Support", "--group-id", "prod_support"]);
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stderr, /Choose either --group <name> or --group-id <id>/);
+  for (const group of [["--group", "Support"], ["--group-id", "prod_support"]]) {
+    const version = await runCli([...args, "--route", "support/labels", ...group]);
+    assert.equal(version.status, 1);
+    assert.match(version.stderr, /Omit --group and --group-id when using --route/);
+  }
+  assert.equal(replay.requests.length, 5);
+});
+
+test("evals draft and baseline set help explain the input contracts", async () => {
+  const draft = await runCli(["evals", "draft", "--help"]);
+  assert.equal(draft.status, 0, draft.stderr);
+  for (const field of ["response_format", "reference_output", "scorer_metadata.expected", "json_structure@1", "field_match@1", "judge_compare@1", "--incumbent"]) {
+    assert.ok(draft.stdout.includes(field), `Missing ${field} from evals draft help`);
+  }
+  const baseline = await runCli(["baseline", "set", "--help"]);
+  assert.equal(baseline.status, 0, baseline.stderr);
+  assert.match(baseline.stdout, /frontier <route-key> --json.*production_decision\.result_set_id/);
+});
+
 test("evals approve needs --yes in JSON mode, then posts the card hash for the draft", async (t) => {
   const approved = { ok: true, version_id: "evv_1", route_key: "ticket-labels/main", result_set_id: "erset_1", replayed: false };
   const replay = await startServer(t, { "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": approved });
@@ -219,7 +300,7 @@ test("evals approve needs --yes in JSON mode, then posts the card hash for the d
   assert.deepEqual(replay.requests.map((request) => request.body), [{ card_hash: cardHash }]);
 });
 
-async function startServer(t, responses) {
+async function startServer(t, responses, status = 200) {
   const requests = [];
   const server = createServer((request, response) => {
     let text = "";
@@ -233,7 +314,7 @@ async function startServer(t, responses) {
         body: text ? JSON.parse(text) : null
       });
       const body = responses[`${request.method} ${request.url}`];
-      response.writeHead(body ? 200 : 404, { "content-type": "application/json" });
+      response.writeHead(body ? status : 404, { "content-type": "application/json" });
       response.end(JSON.stringify(body ?? { error: { message: `no fixture for ${request.method} ${request.url}`, code: "not_found" } }));
     });
   });

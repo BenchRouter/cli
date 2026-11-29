@@ -29,6 +29,7 @@ export const CUSTOMER_ROOT_COMMANDS = new Set([
   "billing",
   "keys",
   "repos",
+  "groups",
   "setup",
   "routes",
   "evals",
@@ -81,6 +82,7 @@ export async function runControlCommand(ctx) {
     if (command === "billing") return await runBilling(ctx);
     if (command === "keys") return await runKeys(ctx);
     if (command === "repos") return await runRepos(ctx);
+    if (command === "groups") return await runGroups(ctx);
     if (command === "setup") return await runSetup(ctx);
     if (command === "routes") return await runRoutes(ctx);
     if (command === "evals") return await runEvals(ctx);
@@ -377,6 +379,14 @@ function requireRepoFullName(ctx, usageName) {
       "invalid_repository"
     );
   }
+}
+
+async function runGroups(ctx) {
+  const sub = subcommand(ctx);
+  if (!sub) return ctx.usage(1, "groups", "Missing subcommand. Try: groups list");
+  if (sub !== "list") return unknown(ctx, "groups", sub);
+  const body = await accountRequest(ctx, customerPaths.groupsList());
+  return emit(ctx, body, () => render.renderGroupsList(body.groups));
 }
 
 async function runRoutes(ctx) {
@@ -682,18 +692,40 @@ async function runEvals(ctx) {
     if (!name || !casesPath || !scorerPath) {
       return ctx.usage(1, "evals draft", "Pass --name, --cases <cases.jsonl> and --scorer <scorer.json>.");
     }
+    const groupName = optionValue(ctx, "group", "evals draft");
+    const groupId = optionValue(ctx, "group-id", "evals draft");
+    const route = optionValue(ctx, "route", "evals draft");
+    if (groupName && groupId) {
+      return ctx.usage(1, "evals draft", "Choose either --group <name> or --group-id <id>.");
+    }
+    if (route && (groupName || groupId)) {
+      return ctx.usage(1, "evals draft", "Omit --group and --group-id when using --route.");
+    }
     const body = {
       name,
       cases_jsonl: await readOptionFile(ctx, casesPath, "--cases"),
       scorer: parseScorerFile(ctx, scorerPath, await readOptionFile(ctx, scorerPath, "--scorer")),
       judge_model: optionValue(ctx, "judge-model", "evals draft") ?? null
     };
-    for (const [flag, field] of [["incumbent", "incumbent"], ["route", "route"], ["parent-version", "parent_version"], ["request-id", "request_id"]]) {
+    if (route) body.route = route;
+    if (groupName) body.group = { name: groupName };
+    if (groupId) body.group_id = groupId;
+    for (const [flag, field] of [["incumbent", "incumbent"], ["parent-version", "parent_version"], ["request-id", "request_id"]]) {
       const value = optionValue(ctx, flag, "evals draft");
       if (value !== undefined) body[field] = value;
     }
-    const response = await accountRequest(ctx, customerPaths.evalsDraft(body));
-    return emit(ctx, response, () => render.renderEvalsDraft(response));
+    try {
+      const response = await accountRequest(ctx, customerPaths.evalsDraft(body));
+      return emit(ctx, response, () => render.renderEvalsDraft(response));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 400 && error.code === "group_required") {
+        ctx.fail(
+          `${error.message}\nUse --group <name> for a new group or --group-id <id> for a group with no linked repository. Find the ID with benchrouter groups list.`,
+          error.code
+        );
+      }
+      throw error;
+    }
   }
   if (sub === "approve") {
     const draftId = ctx.args._[2];

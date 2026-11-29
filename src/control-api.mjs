@@ -130,6 +130,8 @@ export const customerPaths = {
     label: "setup session show"
   }),
 
+  groupsList: () => ({ method: "GET", path: "/v1/control/groups", label: "groups list" }),
+
   /** GET /v1/dashboard/routes/:routeKey/catalog */
   routeCatalog: (routeKey, label = "routes catalog") => ({
     method: "GET",

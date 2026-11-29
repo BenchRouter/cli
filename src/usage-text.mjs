@@ -445,6 +445,21 @@ Options:
   --model <model-id>
   --yes, -y
 ${ACCOUNT_FLAGS}`,
+  groups: `Usage:
+  benchrouter groups list [--json]
+
+Lists the groups you can access. Use a group ID from a group with no linked
+GitHub repository as --group-id when drafting a new route.
+
+Options:
+${ACCOUNT_FLAGS}`,
+  "groups list": `Usage:
+  benchrouter groups list [--json]
+
+Lists the groups you can access, including their IDs and linked repositories.
+
+Options:
+${ACCOUNT_FLAGS}`,
   routes: `Usage:
   benchrouter routes list [--repo owner/repo]
   benchrouter routes show <route-key>
@@ -575,7 +590,8 @@ ${ACCOUNT_FLAGS}`,
   benchrouter evals model <route-key> <model-id> [--pr <number>]
   benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
   benchrouter evals overview
-  benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> [--judge-model <id>] [--incumbent <id>]
+  benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> --group <name>
+  benchrouter evals draft ... --group-id <id>
   benchrouter evals draft ... --route <route-key> --parent-version <version>
   benchrouter evals approve <draft-id> --card <card-hash> [--yes]
   benchrouter evals run <route-key> --model <model-id>
@@ -661,27 +677,49 @@ for approval.
 Options:
 ${ACCOUNT_FLAGS}`,
   "evals draft": `Usage:
-  benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json>
-  benchrouter evals draft ... --route <route-key> --parent-version <version>
+  benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> [options]
 
-Drafts a hosted eval: BenchRouter runs your cases on its own Worker, with no eval
-pack or GitHub workflow. Prints the card to approve, with its cost estimate. A
-draft spends nothing.
+Drafts a hosted eval and prints its approval card and cost estimate.
+For a new route, use --group <name> to create a group (up to 80 characters),
+or --group-id <id> to use a group with no linked repository (see groups list).
+For a new version, pass --route and --parent-version from evals results.
+Use group flags only for new routes.
 
---cases is a JSONL file of cases (at most 250). --scorer is a JSON file with one
-built-in scorer: { "builtin": "json_structure@1", "params": { "schema": { ... } } }.
-The built-ins are json_structure@1, field_match@1 and judge_compare@1. A judge
-scorer needs --judge-model with the same model as its params.
+Cases file (one JSON object per line, up to 250 cases):
+  {"id":"ticket-1","input":{"messages":[{"role":"user","content":"Label this ticket"}],"response_format":{"type":"json_object"}},"reference_output":{"label":"billing"}}
+  id                   Unique case ID. Omit to let the server generate it.
+  messages or input    Use a nonempty messages array or put the full request
+                       body in input. To request JSON from Chat Completions,
+                       set input.response_format.type to json_object or json_schema.
+  reference_output     Optional reference answer as text or a JSON value.
+  scorer_metadata      Optional scorer metadata object.
+  request              Optional app input shown to the scorer. Defaults to
+                       input or an object containing messages.
+  critical             Set to true to mark a critical case.
+  endpoint             /v1/chat/completions (default), /v1/messages, or /v1/responses.
+  headers              Optional object with anthropic-version and anthropic-beta.
 
-To change an eval, pass its route and its current version (evals results shows it).
-Leave out --incumbent only when there is no app yet; BenchRouter then proposes one.
+Scorer file ({ "builtin": "<id>", "params": { ... } }):
+  json_structure@1     { schema } validates the JSON output against the schema.
+  field_match@1        { fields, expected } compares selected JSON fields.
+                       Use field names or { path: [keys or indexes], enum?,
+                       normalize? }. Normalize accepts trim, lowercase, and
+                       collapse_whitespace boolean flags.
+                       Use expected: "reference" for reference_output or
+                       expected: "metadata" for scorer_metadata.expected.
+  judge_compare@1      { judge_model, criteria? } compares the answer with
+                       reference_output. Pass the same model to --judge-model.
 
 Options:
   --name <text>
   --cases <file>
   --scorer <file>
   --judge-model <id>
-  --incumbent <id>
+  --incumbent <id>     Catalog model your app uses today. With --route, use the
+                       existing route's original model. For a new route with no
+                       app yet, omit this flag to get a proposed starting model.
+  --group <name>
+  --group-id <id>
   --route <route-key>
   --parent-version <version>
   --request-id <text>   a repeat with the same id returns the same draft
@@ -745,6 +783,9 @@ Options:
 ${ACCOUNT_FLAGS}`,
   "baseline set": `Usage:
   benchrouter baseline set <route-key> --result-set <id> --model <model-id>
+
+Run benchrouter frontier <route-key> --json and use production_decision.result_set_id
+for --result-set. Pass --repo owner/repo to frontier if you are outside the route's repository.
 
 Options:
   --result-set <id>
@@ -917,6 +958,7 @@ export function topLevelControlUsageLines() {
   benchrouter billing auto-reload setup|disable [--yes]
   benchrouter keys list|create|disable|enable|revoke [--json]
   benchrouter repos list|refresh [--json]   (refresh fixes repo_access_stale)
+  benchrouter groups list [--json]
   benchrouter setup status|create|session show|approve [--json]
   benchrouter routes list [--repo owner/repo] [--json]
   benchrouter routes show|catalog|activity|startup-failures|create|pin|archive|unarchive [--json]

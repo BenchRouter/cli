@@ -19,3 +19,6 @@ fails every case, and its case outputs are archived.
 api.benchrouter.com on 2026-11-03 after BenchRouter #775 (view reads, `view_id` and
 `quality_tie`). It keeps the chain, the serving model, the incumbent, the models tied at the best
 quality, one other measured model and one unmeasured model of 124, and 2 of 74 untested models.
+
+`draft-group-required.json` records the HTTP 400 from
+`POST /v1/hosted-evals/drafts` on api.benchrouter.com with both group fields omitted.

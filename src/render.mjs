@@ -350,6 +350,14 @@ export function renderSetupSessionShow(body) {
   ]);
 }
 
+export function renderGroupsList(groups) {
+  if (groups.length === 0) process.stdout.write("No groups.\n");
+  for (const group of groups) {
+    const repo = group.repo ? ` [GitHub: ${group.repo}]` : "";
+    process.stdout.write(`- ${group.name} (${group.slug}, group_id ${group.group_id})${repo}\n`);
+  }
+}
+
 export function renderRoutesList(routes, archived = []) {
   if (!Array.isArray(routes) || routes.length === 0) process.stdout.write("No active routes.\n");
   for (const route of routes ?? []) {

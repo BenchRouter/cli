@@ -13,3 +13,7 @@ the message matches `src/hosted-routes-http.ts:prepareCreatePinnedRoute` on serv
 `origin/main` after PR #693. Both human and JSON CLI paths replay this refusal.
 The create success replay uses that handler's `group_created` response field and
 keeps its internal `product` reference. These tests do not create a live route.
+
+`groups-list.json` records `GET /v1/control/groups` on api.benchrouter.com.
+The recording keeps one hosted group and one GitHub-linked group with example
+names, IDs, route keys, and a repository.
