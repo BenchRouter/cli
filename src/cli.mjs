@@ -372,20 +372,17 @@ async function init() {
     return;
   }
 
-  for (const line of skippedFiles) process.stdout.write(`skip-existing ${line}\n`);
-  writeManifestWarnings(manifestWarnings);
-  try {
+  const applyFiles = async () => {
+    for (const line of skippedFiles) process.stdout.write(`skip-existing ${line}\n`);
+    writeManifestWarnings(manifestWarnings);
     plannedFiles.push(...initLocalFiles(previewPacket.package_json));
     await (await stageFileApplication({
       outputDir, files: plannedFiles,
       onFile(action, filePath) { process.stdout.write(`${action} ${filePath}\n`); }
     })).commit();
-  } catch (error) {
-    fail(error instanceof Error ? error.message : "Could not apply the BenchRouter setup packet.");
-  }
-  if (!existsSync(path.join(outputDir, "package.json"))) process.stdout.write("skipped package.json update; no package.json found\n");
-
-  process.stdout.write("Set the application host variables when you activate the route.\n");
+    if (!existsSync(path.join(outputDir, "package.json"))) process.stdout.write("skipped package.json update; no package.json found\n");
+    process.stdout.write("Set the application host variables when you activate the route.\n");
+  };
 
   const apply = async (saveKey) => {
     const response = await fetchSetupPacket({ apiUrl, credential, repoFullName, routeSpecs, dryRun: false, recoveryUrl });
@@ -400,7 +397,9 @@ async function init() {
   };
   let committedPacket;
   try {
-    committedPacket = await withRuntimeKeyFile(outputDir, apply);
+    committedPacket = await withRuntimeKeyFile(outputDir, apply, {
+      applyFiles, allowExisting: previewPacket.keys_already_provisioned === true
+    });
   } catch (error) {
     fail(error.message);
   }
@@ -2355,7 +2354,7 @@ with repo_not_found and prints that command. If the repository is missing from t
 login's GitHub access, open the installer the CLI prints. Init waits for access and
 checks every 5 seconds for up to 10 minutes.
 
-A new runtime key is saved to the Git-ignored .benchrouter/runtime-key with mode 0600.
+A new runtime key is saved to the Git-ignored .benchrouter/runtime-key with mode 0600 on Unix. Windows does not restrict the file to its owner.
 Init prints its prefix and secret store commands. Delete the file after the import.
 
 Routes share one product. Pass repeated route triples during init; the generated

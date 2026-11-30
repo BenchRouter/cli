@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { createServer } from "node:http";
 import os from "node:os";
@@ -59,7 +60,8 @@ test("keys create writes an ignored 0600 file, and refuses to replace an unimpor
   assert.ok(result.stdout.includes(`rm -- ${keyFile}`));
   const stored = path.join(api.root, keyFile);
   assert.ok((await readFile(stored, "utf8")) === key);
-  assert.equal((await stat(stored)).mode & 0o777, 0o600);
+  if (process.platform === "win32") assert.match(result.stderr, /is not owner-restricted on Windows/);
+  else assert.equal((await stat(stored)).mode & 0o777, 0o600);
   assert.equal(spawnSync("git", ["check-ignore", "-q", keyFile], { cwd: api.root }).status, 0);
 
   const retry = await run(api);
@@ -88,6 +90,48 @@ test("keys create removes its reservation and redacts a key reflected in an HTTP
   assert.equal(result.status, 1);
   await assert.rejects(stat(path.join(api.root, keyFile)), { code: "ENOENT" });
 });
+
+const keyFileModule = new URL("../src/generated-kit.mjs", import.meta.url).href;
+for (const [termination, code] of [["exit", 7], ["SIGINT", 130], ["SIGTERM", 143]]) {
+  test(`runtime key reservation is removed on ${termination}`, { timeout: 5000 }, async (t) => {
+    if (process.platform === "win32" && termination !== "exit") return t.skip("Windows does not deliver these signals from child.kill");
+    const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-key-exit-"));
+    t.after(() => rm(root, { recursive: true, force: true }));
+    const source = `
+      import { existsSync, fstatSync, readdirSync, statSync } from "node:fs";
+      import path from "node:path";
+      import { withRuntimeKeyFile } from ${JSON.stringify(keyFileModule)};
+      await withRuntimeKeyFile(process.argv[1], () => {
+        if (existsSync("/dev/fd")) {
+          const reserved = statSync(path.join(process.argv[1], ${JSON.stringify(keyFile)}));
+          process.once("exit", () => {
+            const stillOpen = readdirSync("/dev/fd").some((entry) => {
+              try {
+                const file = fstatSync(Number(entry));
+                return file.dev === reserved.dev && file.ino === reserved.ino;
+              } catch { return false; }
+            });
+            if (stillOpen) process.exitCode = 99;
+          });
+        }
+        if (process.argv[2] === "exit") process.exit(7);
+        process.stdout.write("reserved");
+        return new Promise(() => setInterval(() => {}, 1000));
+      });
+    `;
+    const child = spawn(process.execPath, ["--input-type=module", "--eval", source, root, termination]);
+    const closed = once(child, "close");
+    t.after(() => { if (child.exitCode === null) child.kill("SIGKILL"); });
+    if (termination !== "exit") {
+      const ready = await Promise.race([once(child.stdout, "data"), closed]);
+      assert.equal(String(ready[0]), "reserved");
+      assert.equal((await stat(path.join(root, keyFile))).size, 0);
+      child.kill(termination);
+    }
+    assert.deepEqual(await closed, [code, null]);
+    await assert.rejects(stat(path.join(root, keyFile)), { code: "ENOENT" });
+  });
+}
 
 test("keys create with --stdout writes only the raw key to a pipe", async (t) => {
   const api = await replay(t);

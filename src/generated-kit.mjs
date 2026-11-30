@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, lstat, mkdir, open, realpath, rename, rm, rmdir } from "node:fs/promises";
@@ -592,6 +592,19 @@ async function destination(context, filePath, allowMissingParents = false) {
   return { target, nearest };
 }
 
+async function ensureDestinationParent(context, filePath, createdDirectories) {
+  let { target, nearest } = await destination(context, filePath, true);
+  while (nearest !== path.dirname(target)) {
+    const part = path.relative(nearest, path.dirname(target)).split(path.sep)[0];
+    const directory = path.join(nearest, part);
+    await destination(context, filePath, true);
+    await mkdir(directory);
+    createdDirectories?.push(directory);
+    ({ nearest } = await destination(context, filePath, true));
+  }
+  return target;
+}
+
 async function preimage(context, filePath, allowMissingParents = false) {
   const { target } = await destination(context, filePath, allowMissingParents);
   let stat;
@@ -676,7 +689,6 @@ export async function stageFileApplication({ outputDir, files, onFile }) {
   };
   try {
     for (const file of files) {
-      let { target, nearest } = await destination(context, file.path, true);
       const previous = await preimage(context, file.path, true);
       if (Object.hasOwn(file, "previousContent") && (previous?.content.toString("utf8") ?? null) !== file.previousContent) throw boundaryError(`Destination changed since planning: ${file.path}. Customer edits were preserved.`);
       if (file.delete) {
@@ -694,14 +706,7 @@ export async function stageFileApplication({ outputDir, files, onFile }) {
       const entry = { path: file.path, previous, next: null, backup: null };
       staged.push(entry);
       if (action === "unchanged") continue;
-      while (nearest !== path.dirname(target)) {
-        const part = path.relative(nearest, path.dirname(target)).split(path.sep)[0];
-        const directory = path.join(nearest, part);
-        await destination(context, file.path, true);
-        await mkdir(directory);
-        createdDirectories.push(directory);
-        ({ nearest } = await destination(context, file.path, true));
-      }
+      await ensureDestinationParent(context, file.path, createdDirectories);
       const mode = previous === null ? undefined : previous.stat.mode & 0o777;
       const suffix = `.benchrouter-${randomUUID()}`;
       entry.next = file.path + suffix + ".next";
@@ -800,63 +805,77 @@ function prepareGitignore(outputDir, create = false) {
 }
 
 // Reserve the ignored path before minting a key that the server can only return once.
-export async function withRuntimeKeyFile(outputDir, mint) {
+export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExisting = false } = {}) {
   await preflightFileApplication(outputDir, [{ path: GITIGNORE_PATH }]);
-  const ignore = prepareGitignore(outputDir, true);
-  if (ignore.length > 0) await (await stageFileApplication({ outputDir, files: ignore })).commit();
   const context = await applicationRoot(outputDir);
-  const { target } = await destination(context, RUNTIME_KEY_PATH);
-  if (gitTracks(outputDir, RUNTIME_KEY_PATH)) throw new Error(`Remove ${RUNTIME_KEY_PATH} from Git before creating a runtime key.`);
-  const inGit = spawnSync("git", ["-C", outputDir, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).stdout?.trim() === "true";
-  if (inGit && spawnSync("git", ["-C", outputDir, "check-ignore", "-q", "--", RUNTIME_KEY_PATH], { stdio: "ignore" }).status !== 0) {
-    throw new Error(`Add /${path.basename(RUNTIME_KEY_PATH)} to ${GITIGNORE_PATH} before creating a runtime key.`);
+  const target = await ensureDestinationParent(context, RUNTIME_KEY_PATH);
+  let descriptor;
+  try { descriptor = openSync(target, "wx", 0o600); }
+  catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    if (allowExisting) {
+      await applyFiles();
+      return mint(() => {
+        throw new Error(`BenchRouter issued a new runtime key while ${RUNTIME_KEY_PATH} was occupied. The existing file was kept. Check the Keys page for the new key before retrying.`);
+      });
+    }
+    const existing = lstatSync(target, { throwIfNoEntry: false });
+    if (!existing?.isFile()) throw new Error(`${RUNTIME_KEY_PATH} must be a regular file.`);
+    if (existing.size === 0) throw new Error(`${RUNTIME_KEY_PATH} is reserved by a key creation attempt. If that command has stopped, delete the empty file and check the Keys page before retrying.`);
+    throw new Error(`Move the existing key from ${RUNTIME_KEY_PATH} into your secret store, then delete the file before creating another key.`);
   }
 
-  let handle;
-  try { handle = await open(target, "wx", 0o600); }
-  catch (error) {
-    if (error.code === "EEXIST") {
-      const existing = lstatSync(target, { throwIfNoEntry: false });
-      if (!existing?.isFile()) throw new Error(`${RUNTIME_KEY_PATH} must be a regular file.`);
-      if (existing.size === 0) throw new Error(`${RUNTIME_KEY_PATH} is reserved by a key creation attempt. If that command has stopped, delete the empty file and check the Keys page before retrying.`);
-      throw new Error(`Move the existing key from ${RUNTIME_KEY_PATH} into your secret store, then delete the file before creating another key.`);
-    }
-    throw error;
-  }
-  const identity = await handle.stat();
+  const identity = fstatSync(descriptor);
   let complete = false;
-  const removeIncompleteFile = () => {
+  const cleanup = () => {
+    if (descriptor === undefined) return;
+    // An exit handler cannot await FileHandle.close(). Close the descriptor synchronously
+    // before unlinking so Windows can remove the incomplete file.
+    closeSync(descriptor);
+    descriptor = undefined;
+    if (complete) return;
     const current = lstatSync(target, { throwIfNoEntry: false });
-    if (!complete && current && sameIdentity(current, identity)) unlinkSync(target);
+    if (current && sameIdentity(current, identity)) unlinkSync(target);
   };
-  // Init's existing API error path calls process.exit. Remove an unused reservation there too.
   const interrupt = () => process.exit(130);
   const terminate = () => process.exit(143);
-  process.once("exit", removeIncompleteFile);
+  process.once("exit", cleanup);
   process.once("SIGINT", interrupt);
   process.once("SIGTERM", terminate);
   try {
-    await handle.chmod(0o600);
+    if (gitTracks(outputDir, RUNTIME_KEY_PATH)) throw new Error(`Remove ${RUNTIME_KEY_PATH} from Git before creating a runtime key.`);
+    if (applyFiles) {
+      await applyFiles();
+    } else {
+      const ignore = prepareGitignore(outputDir, true);
+      if (ignore.length > 0) await (await stageFileApplication({ outputDir, files: ignore })).commit();
+    }
+    const inGit = spawnSync("git", ["-C", outputDir, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).stdout?.trim() === "true";
+    if (inGit && spawnSync("git", ["-C", outputDir, "check-ignore", "-q", "--", RUNTIME_KEY_PATH], { stdio: "ignore" }).status !== 0) {
+      throw new Error(`Add /${path.basename(RUNTIME_KEY_PATH)} to ${GITIGNORE_PATH} before creating a runtime key.`);
+    }
     return await mint(async (key) => {
       await destination(context, RUNTIME_KEY_PATH);
       const current = await lstat(target);
       if (!sameIdentity(current, identity)) throw boundaryError(`${RUNTIME_KEY_PATH} changed during key creation. Rotate the key and retry.`);
       if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new runtime key.");
       try {
-        await handle.chmod(0o600);
-        await handle.writeFile(key);
+        fchmodSync(descriptor, 0o600);
+        writeFileSync(descriptor, key);
         complete = true;
-        await handle.sync();
+        fsyncSync(descriptor);
       } catch {
         throw new Error(`Could not save the runtime key to ${RUNTIME_KEY_PATH}. Check the Keys page before retrying.`);
+      }
+      if (process.platform === "win32") {
+        process.stderr.write(`Warning: ${target} is not owner-restricted on Windows. Move the key into your secret store and delete this file as soon as the import succeeds.\n`);
       }
     });
   } finally {
     process.removeListener("SIGINT", interrupt);
     process.removeListener("SIGTERM", terminate);
-    process.removeListener("exit", removeIncompleteFile);
-    try { await handle.close(); }
-    finally { removeIncompleteFile(); }
+    process.removeListener("exit", cleanup);
+    cleanup();
   }
 }
 

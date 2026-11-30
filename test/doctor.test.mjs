@@ -815,7 +815,8 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
   assert.match(result.stdout, /deleted \.benchrouter\/bootstrap\.mjs/);
   const keyPath = path.join(root, ".benchrouter/runtime-key");
   assert.ok((await readFile(keyPath, "utf8")) === "br_live_runtime_fixture_for_cli_tests");
-  assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
+  if (process.platform === "win32") assert.match(result.stderr, /is not owner-restricted on Windows/);
+  else assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
   assert.equal(spawnSync("git", ["-C", root, "check-ignore", "-q", ".benchrouter/runtime-key"]).status, 0);
 
   const templatePath = path.join(root, ".env.example");
@@ -928,12 +929,51 @@ routes:
 
   const keyPath = path.join(root, ".benchrouter/runtime-key");
   assert.ok((await readFile(keyPath, "utf8")) === "br_live_add_route");
-  await rm(keyPath);
+  const scorerPath = path.join(root, ".benchrouter/scorer.summarize.js");
+  await rm(scorerPath);
   const second = await runCli(command, root);
   assert.equal(second.status, 0, second.stderr);
-  assert.equal(existsSync(keyPath), false);
+  assert.ok((await readFile(keyPath, "utf8")) === "br_live_add_route");
+  assert.equal(await readFile(scorerPath, "utf8"), "export const summarize = true;\n");
   assert.equal(await readFile(path.join(root, ".benchrouter/benchrouter.yml"), "utf8"), merged);
   assert.equal(setupServer.requests.length, 4);
+});
+
+test("init with a key file in the way leaves the kit and manifest untouched", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-cli-key-reservation-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(path.join(root, ".benchrouter"));
+  const keyPath = path.join(root, ".benchrouter/runtime-key");
+  await writeFile(keyPath, "br_live_unimported_fixture", { mode: 0o600 });
+  const packagePath = path.join(root, "package.json");
+  await writeFile(packagePath, "{}\n");
+  const setupServer = await startFixtureProxy(t, {
+    status: 200,
+    body: {
+      repo_full_name: "example/app",
+      setup_packet: {
+        files: [
+          { path: ".benchrouter/benchrouter.yml", content: manifestYaml() },
+          { path: ".benchrouter/README.md", content: "# BenchRouter\n" }
+        ],
+        package_json: { scripts: LOCAL_SCRIPTS, dev_dependencies: [] }
+      }
+    }
+  });
+  const result = await runCli([
+    "init", "--setup-key", "br_setup_fixture", "--repo", "example/app",
+    "--route", routeId, "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini",
+    "--api-url", setupServer.url
+  ], root);
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Move the existing key/);
+  assert.deepEqual(setupServer.requests.map((request) => request.body.dry_run), [true]);
+  assert.equal(await readFile(packagePath, "utf8"), "{}\n");
+  assert.ok((await readFile(keyPath, "utf8")) === "br_live_unimported_fixture");
+  for (const file of ["benchrouter.yml", "README.md", ".gitignore"]) {
+    assert.equal(existsSync(path.join(root, ".benchrouter", file)), false, file);
+  }
 });
 
 test("init does not commit the server packet before local file application succeeds", async (t) => {

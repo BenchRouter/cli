@@ -186,14 +186,14 @@ the declared customer secrets and the scoped BenchRouter eval contract.
 
 A setup key, when you use one, comes from the signed-in BenchRouter setup page. It
 is scoped to one GitHub repository. When init creates a runtime key, it saves it
-to the Git-ignored `.benchrouter/runtime-key` with mode 0600 and prints only its
-prefix. Pass `--api-key-env OPENAI_API_KEY` or the name your app already uses.
+to the Git-ignored `.benchrouter/runtime-key` with mode 0600 on Unix and prints
+only its prefix. On Windows, the file is not owner-restricted. Pass `--api-key-env OPENAI_API_KEY` or the name your app already uses.
 The CLI can also infer the name from an existing env example when it matches
 the `--base-url-env` prefix. Otherwise, replace the printed placeholder
 `BENCHROUTER_API_KEY` with your app's variable name.
 
 Use the command for your app's secret store. Delete the file only after the
-import succeeds. Move and delete the file before running init or creating another key.
+import succeeds. Move and delete the file before creating another key.
 
 ```sh
 gh secret set BENCHROUTER_API_KEY < .benchrouter/runtime-key

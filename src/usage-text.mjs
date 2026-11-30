@@ -243,8 +243,9 @@ ${ACCOUNT_FLAGS}`,
   "keys create": `Usage:
   benchrouter keys create --product-id <id> [--name text]
 
-The CLI saves the key to .benchrouter/runtime-key with mode 0600 and adds it
-to .benchrouter/.gitignore. Run the command printed for your secret store.
+The CLI saves the key to .benchrouter/runtime-key with mode 0600 on Unix and adds it
+to .benchrouter/.gitignore. Windows does not restrict the file to its owner.
+Run the command printed for your secret store.
 Delete the file after the import succeeds. The group's other keys keep working.
 
 --json returns key metadata and runtime_key_file, and needs --yes.
