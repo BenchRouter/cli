@@ -6,7 +6,7 @@ import * as readline from "node:readline/promises";
 import { isMap, isSeq } from "yaml";
 import { LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
 import { apiRequest, ApiError, responseError } from "./http.mjs";
-import { isRepoAccessStale, refreshRepoAccess, refreshFailureLine } from "./control-helpers.mjs";
+import { findSyncedRepo, isRepoAccessStale, repoInstallHint, refreshRepoAccess, refreshFailureLine } from "./control-helpers.mjs";
 import { isControlPlaneCommand, runControlCommand } from "./commands.mjs";
 import { controlUsageText, internalControlUsageLines, topLevelControlUsageLines } from "./usage-text.mjs";
 import { CliUsageError, runRepoRead } from "./repo-read.mjs";
@@ -266,6 +266,9 @@ async function init() {
   } catch (error) {
     fail(error instanceof Error ? error.message : "Could not validate the setup destination.");
   }
+  if (credential.kind === "account") {
+    await checkInitRepoAccess({ apiUrl, token: credential.token }, repoFullName);
+  }
   const previewResponse = await fetchSetupPacket({
     apiUrl,
     credential,
@@ -284,7 +287,13 @@ async function init() {
   const skippedFiles = [];
   const manifestWarnings = [];
   for (const file of previewPacket.files) {
-    if (file.path === ".env.example") continue;
+    if (file.path === ".env.example") {
+      const existingEnvTemplate = resolveRuntimeEnvTemplate(outputDir);
+      if (existingEnvTemplate) {
+        skippedFiles.push(`${file.path} (keeping the application's ${existingEnvTemplate.relativePath})`);
+        continue;
+      }
+    }
     const targetPath = safeTargetPath(outputDir, file.path);
     const previous = existsSync(targetPath) ? readFileSync(targetPath, "utf8") : null;
     let content = file.content;
@@ -364,7 +373,7 @@ async function init() {
   }
   if (!existsSync(path.join(outputDir, "package.json"))) process.stdout.write("skipped package.json update; no package.json found\n");
 
-  process.stdout.write("Runtime env configuration is deferred until activation. Existing env examples are unchanged.\n");
+  process.stdout.write("Set the application host variables when you activate the route.\n");
 
   const commitResponse = await fetchSetupPacket({
     apiUrl,
@@ -804,6 +813,22 @@ function callSiteBody(spec) {
   return { base_url_env: spec.base_url_env || undefined, api_family: spec.api_family || undefined };
 }
 
+async function checkInitRepoAccess(client, repoFullName) {
+  // The setup packet remains authoritative when the advisory repository list is unavailable or stale.
+  let body;
+  try {
+    body = await apiRequest({
+      ...client, ...customerPaths.setupRepos(), timeoutMs: 5000, retry503: false
+    });
+  } catch (error) {
+    if (error?.code === "account_selection_required") process.stderr.write(`${repoInstallHint(null, repoFullName)}\n`);
+    return;
+  }
+  if (Array.isArray(body?.repos) && !findSyncedRepo(body, repoFullName)) {
+    process.stderr.write(`${repoInstallHint(body, repoFullName)}\n`);
+  }
+}
+
 // A login refused for a stale GitHub access sync refreshes it once and retries once, as upgrade does.
 function fetchSetupPacket(options) {
   if (options.credential.kind !== "account") return fetchSetupPacketOnce(options);
@@ -1077,31 +1102,25 @@ async function doctor() {
     const envExample = readFileSync(envTemplate.path, "utf8");
     const envKeys = parseEnvExampleKeys(envExample);
     const commentedEnvKeys = parseCommentedEnvExampleKeys(envExample);
-    const expectedRuntimeKeys = new Set([
-      "BENCHROUTER_API_KEY",
-      ...manifestRoutes.map((route) => route.callSiteBaseUrlEnv).filter(Boolean)
-    ]);
-    for (const key of phase === "activation" ? new Set(["BENCHROUTER_API_KEY", ...selectedRoutes.map((route) => route.callSiteBaseUrlEnv)]) : []) {
+    const expectedRuntimeKeys = new Set(manifestRoutes.map((route) => route.callSiteBaseUrlEnv).filter(Boolean));
+    const selectedBaseUrlKeys = new Set(selectedRoutes.map((route) => route.callSiteBaseUrlEnv).filter(Boolean));
+    for (const key of phase === "activation" ? selectedBaseUrlKeys : []) {
       if (!envKeys.includes(key)) {
         failures.push(commentedEnvKeys.includes(key)
           ? `found ${key} commented out in ${envTemplate.relativePath}; uncomment it`
           : `${envTemplate.relativePath} missing ${key}`);
       }
     }
-    if (envKeys.includes("BENCHROUTER_EVAL_API_KEY")) {
-      failures.push(`${envTemplate.relativePath} must not include BENCHROUTER_EVAL_API_KEY; GitHub Actions authenticates with OIDC`);
-    }
-    const allowedBenchRouterRuntimeKeys = new Set(["BENCHROUTER_API_KEY"]);
-    if (expectedRuntimeKeys.has("BENCHROUTER_DISPATCH_API_URL")) {
-      allowedBenchRouterRuntimeKeys.add("BENCHROUTER_DISPATCH_API_URL");
-    }
-    const ciOnlyBenchRouterKeys = envKeys.filter(
-      (key) => key.startsWith("BENCHROUTER_")
-        && !allowedBenchRouterRuntimeKeys.has(key)
-        && key !== "BENCHROUTER_EVAL_API_KEY"
-    );
-    if (ciOnlyBenchRouterKeys.length > 0) {
-      failures.push(`${envTemplate.relativePath} includes CI-only BenchRouter env vars: ${ciOnlyBenchRouterKeys.join(", ")}`);
+    for (const { key, commented, lineNumber } of envExampleLines(envExample)) {
+      if (commented || !key.startsWith("BENCHROUTER_") || key === "BENCHROUTER_API_KEY") continue;
+      if (key === "BENCHROUTER_DISPATCH_API_URL" && expectedRuntimeKeys.has(key)) continue;
+      let reason = "This BenchRouter variable is reserved for tooling. Keep only application settings in this file.";
+      if (key === "BENCHROUTER_ROUTE" || key === "BENCHROUTER_ROUTE_ID") {
+        reason = "Send the route ID as the model in the app request. If the app reads the model from an env variable, keep its existing model variable.";
+      } else if (key === "BENCHROUTER_EVAL_API_KEY") {
+        reason = "GitHub Actions authenticates with OIDC.";
+      }
+      failures.push(`${envTemplate.relativePath}:${lineNumber}: remove the ${key}= assignment. ${reason}`);
     }
     if (/br_(live|test|setup)_[A-Za-z0-9_-]+/.test(envExample)) {
       failures.push(`${envTemplate.relativePath} appears to contain a raw BenchRouter secret`);
@@ -1109,7 +1128,7 @@ async function doctor() {
   }
 
   if (phase === "activation") {
-    notes.push(...runtimeHostChecklist({ root, routes: selectedRoutes, apiUrl }));
+    notes.push(...runtimeHostChecklist({ routes: selectedRoutes, apiUrl }));
     const wiringResult = validateRuntimeWiringForDoctor(root, selectedRoutes, failures);
     if (wiringResult.ok) {
       passed.push(`runtime wiring: ${wiringResult.routesChecked} route${wiringResult.routesChecked === 1 ? "" : "s"} reference call_site.base_url_env from code_refs`);
@@ -1609,7 +1628,7 @@ function validateRuntimeWiringForDoctor(root, routes, failures) {
   return { ok: routesChecked === routeEntries.length, routesChecked };
 }
 
-function runtimeHostChecklist({ root, routes, apiUrl }) {
+function runtimeHostChecklist({ routes, apiUrl }) {
   const baseUrlAssignments = Array.from(new Set(
     routes
       .filter((route) => route.callSiteBaseUrlEnv)
@@ -1618,15 +1637,10 @@ function runtimeHostChecklist({ root, routes, apiUrl }) {
   const baseUrlLabel = baseUrlAssignments.length > 0
     ? baseUrlAssignments.join("; set ")
     : `call_site.base_url_env to ${proxyBaseUrl(apiUrl)} (record the real env var in .benchrouter/benchrouter.yml)`;
-  const checklist = [
-    `runtime host checklist: set BENCHROUTER_API_KEY in your runtime host and set ${baseUrlLabel}`,
+  return [
+    `runtime host checklist: set the application's existing API key variable to the BenchRouter runtime key and set ${baseUrlLabel}`,
     "GitHub Actions checklist: ensure BenchRouter Evals is enabled; CI authenticates with GitHub OIDC (no stored eval API key)"
   ];
-  const fallbackKeys = detectFallbackProviderEnvKeys(root);
-  if (fallbackKeys.length > 0) {
-    checklist.push(`optional fallback provider key detected in the runtime env template: ${fallbackKeys.join(", ")} (only needed if the app keeps a direct-provider fallback)`);
-  }
-  return checklist;
 }
 
 function proxyBaseUrl(apiUrl) {
@@ -1639,16 +1653,6 @@ function proxyBaseUrlForApiFamily(apiUrl, apiFamily) {
     return "the value its call_site.api_family chooses (declare openai_chat_completions, anthropic_messages, or openai_responses in .benchrouter/benchrouter.yml)";
   }
   return apiFamily === "anthropic_messages" ? apiUrl.replace(/\/+$/, "") : proxyBaseUrl(apiUrl);
-}
-
-function detectFallbackProviderEnvKeys(root) {
-  const envTemplate = resolveRuntimeEnvTemplate(root);
-  if (!envTemplate) return [];
-  const keys = parseEnvExampleKeys(readFileSync(envTemplate.path, "utf8"));
-  return keys
-    .filter((key) => key.endsWith("_API_KEY"))
-    .filter((key) => !key.startsWith("BENCHROUTER_"))
-    .sort();
 }
 
 function resolveRuntimeEnvTemplate(root) {
@@ -1672,7 +1676,7 @@ function parseCommentedEnvExampleKeys(text) {
 // "#" characters followed by an assignment is reported as commented.
 function envExampleLines(text) {
   const lines = [];
-  for (const rawLine of text.split(/\r?\n/)) {
+  for (const [index, rawLine] of text.split("\n").entries()) {
     let rest = rawLine.trimStart();
     let commented = false;
     while (rest.startsWith("#")) {
@@ -1680,7 +1684,7 @@ function envExampleLines(text) {
       rest = rest.slice(1).trimStart();
     }
     const key = envAssignmentKey(rest);
-    if (key) lines.push({ key, commented });
+    if (key) lines.push({ key, commented, lineNumber: index + 1 });
   }
   return lines;
 }
@@ -1874,7 +1878,7 @@ Incumbent model: ${incumbentModel}
 - TODO: list uncovered variants or downstream behavior that this eval does not certify.
 
 ### Secrets + CI
-- Runtime host: BENCHROUTER_API_KEY.
+- Runtime host: set the application's existing API key and base URL variables to the BenchRouter runtime key and SDK base URL. Send the route ID as the model.
 - GitHub Actions: keyless through GitHub OIDC. Do not store an eval API key in the repository.
 - TODO: confirm BenchRouter Evals is enabled and has reported after the kit lands.
 
@@ -2249,6 +2253,34 @@ Billing: none. Calibrate makes no model calls and costs nothing; a judge scorer 
 the fixture's judge reply instead of a model. It needs network access: every run
 fetches the signed runtime and checks its release status. It does not affect PR or production
 evals, and it does not prove eval quality.
+
+Fixture file: a JSON array or an object with "fixtures" (an array). An object
+can also set "archetype" (alias "eval_archetype") to "code-consumed", "human-read",
+"neither-defensible", or null to infer it. Use an object with just "archetype"
+to set the mode without fixtures. "_todo" is a template note.
+
+{
+  "fixtures": [
+    {"label":"known-good","output":"billing","scorer_metadata":{"category":"billing"},"expect":"pass"},
+    {"label":"wrong-category","output":"shipping","scorer_metadata":{"category":"billing"},"expect":"fail"}
+  ]
+}
+
+Required fixture fields:
+  expect            "pass" or "fail". Use one of each when fixtures are the gate.
+  output            Answer string or assistant message object. Alias: message.
+  scorer_metadata   Object of expected values the scorer reads. Use {} when
+                    none are needed. Alias: metadata.
+
+Optional fixture fields:
+  label, id         Report label and scorer case ID. Each falls back to the
+                    other, then to the fixture number.
+  request           App input available as input.request in the scorer.
+  reference         Expected reply string or assistant message object.
+                    Alias: reference_output. The scorer also gets parsed
+                    replies in metadata.message and metadata.reference_message.
+  judge_reply       Local judge response. Defaults to PASS or FAIL according
+                    to expect. Alias: judge_response.
 
 A route with no local evidence is UNVERIFIED and does not fail the command. A FAILED
 route exits 1.

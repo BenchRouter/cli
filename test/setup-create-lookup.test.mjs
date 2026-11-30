@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +20,10 @@ const reposBody = {
     { installation_id: 12, owner_login: "Example", owner_type: "Organization", status: "suspended", status_reason: "suspended", install_url: "https://github.com/apps/benchrouter/installations/12" }
   ]
 };
+const recordedRepos = await readFile(new URL("./fixtures/setup-packet/repos.json", import.meta.url), "utf8");
+const recordedPacketError = await readFile(new URL("./fixtures/setup-packet/provider-identity-review-required.json", import.meta.url), "utf8");
+const installUrl = "https://github.com/apps/benchrouter/installations/new";
+
 const createBody = {
   ok: true,
   setup_session: { id: "setup_1", repo_full_name: "example/app", installation_id: 77, status: "code_issued" },
@@ -26,14 +31,19 @@ const createBody = {
   command: "npx --yes benchrouter@latest init --setup-key br_setup_x --repo example/app"
 };
 
-async function server(t) {
+async function server(t, repos = JSON.stringify(reposBody)) {
   const requests = [];
   const listener = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
     requests.push({ method: request.method, url: request.url, body: raw ? JSON.parse(raw) : null });
+    if (request.url === "/v1/control/setup-packet") {
+      response.writeHead(409, { "content-type": "application/json" });
+      response.end(recordedPacketError);
+      return;
+    }
     response.writeHead(200, { "content-type": "application/json" });
-    if (request.url === "/v1/setup/repos") response.end(JSON.stringify(reposBody));
+    if (request.url === "/v1/setup/repos") response.end(repos);
     else response.end(JSON.stringify(createBody));
   });
   await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
@@ -63,15 +73,28 @@ test("setup create looks up both ids from --repo, ignoring case and taking the f
   assert.deepEqual(api.requests[1].body, { repository_id: "901", repo_full_name: "example/app", installation_id: 77, intent: "new_route" });
 });
 
-test("setup create explains a repository missing from synced GitHub access", { timeout: 4900 }, async (t) => {
-  const api = await server(t);
+test("setup create prints the installer before it reports missing repository access", { timeout: 4900 }, async (t) => {
+  const api = await server(t, recordedRepos);
   const result = await runCli(["setup", "create", "--repo", "example/other", "--yes",
     "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes("does not list example/other"), result.stderr);
-  assert.ok(result.stderr.includes("benchrouter repos refresh"), result.stderr);
-  assert.ok(result.stderr.includes("https://github.com/apps/benchrouter/installations/77"), result.stderr);
+  assert.ok(result.stderr.startsWith("GitHub access does not list example/other."), result.stderr);
+  assert.ok(result.stderr.includes("benchrouter@latest repos refresh"), result.stderr);
+  assert.ok(result.stderr.includes(`${installUrl}?suggested_target_id=example`), result.stderr);
   assert.deepEqual(api.requests.map((request) => request.url), ["/v1/setup/repos"]);
+});
+
+test("init prints the public installer before the setup packet request fails", { timeout: 4900 }, async (t) => {
+  const api = await server(t, recordedRepos);
+  const result = await runCli(["init", "--repo", "another-owner/app", "--route", "app/chat", "--name", "Chat",
+    "--incumbent-model", "openai/gpt-4o-mini", "--dry-run",
+    "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
+  assert.equal(result.status, 1);
+  const firstLine = result.stderr.split("\n")[0];
+  assert.ok(firstLine.includes(`open ${installUrl} and select the repository`), result.stderr);
+  assert.ok(result.stderr.includes("provider_identity_review_required"), result.stderr);
+  assert.deepEqual(api.requests.map((request) => `${request.method} ${request.url}`),
+    ["GET /v1/setup/repos", "POST /v1/control/setup-packet"]);
 });
 
 test("setup create with both ids skips the lookup", { timeout: 4900 }, async (t) => {

@@ -314,10 +314,9 @@ test("doctor passes with wired code_refs and a proxy fixture replay", async (t) 
   const result = await runDoctor(root, proxy.url);
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /runtime host checklist: set BENCHROUTER_API_KEY .* OPENAI_BASE_URL/);
+  assert.match(result.stdout, /runtime host checklist: set the application's existing API key variable .* OPENAI_BASE_URL/);
   assert.match(result.stdout, /OPENAI_BASE_URL to .*\/v1/);
   assert.match(result.stdout, /GitHub Actions checklist: ensure BenchRouter Evals is enabled; CI authenticates with GitHub OIDC/);
-  assert.match(result.stdout, /optional fallback provider key detected .* OPENAI_API_KEY/);
   assert.match(result.stdout, /runtime wiring/);
   assert.match(result.stdout, /doctor passed: live proxy authentication: runtime BENCHROUTER_API_KEY/);
   assert.match(result.stdout, /doctor passed: live proxy model resolution: configured route app\/chat selected minimax\/minimax-m2\.7 and returned usage/);
@@ -434,7 +433,6 @@ test("activation doctor names a required key left as a comment", async (t) => {
   const output = result.stdout + result.stderr;
 
   assert.notEqual(result.status, 0);
-  assert.ok(output.includes("found BENCHROUTER_API_KEY commented out in .dev.vars.example; uncomment it"), output);
   assert.ok(output.includes("found OPENAI_BASE_URL commented out in .dev.vars.example; uncomment it"), output);
   assert.ok(!output.includes(".dev.vars.example missing"), output);
 });
@@ -470,7 +468,7 @@ test("doctor accepts a declared BENCHROUTER runtime base URL from the current ge
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /runtime wiring: 1 route reference call_site\.base_url_env from code_refs/);
   assert.match(result.stdout, /set BENCHROUTER_DISPATCH_API_URL to https:\/\/api\.benchrouter\.com\/v1/);
-  assert.doesNotMatch(result.stderr, /CI-only BenchRouter env vars/);
+  assert.doesNotMatch(result.stderr, /remove the BENCHROUTER_DISPATCH_API_URL= assignment/);
 });
 
 test("doctor rejects a declared reserved secret key as a runtime base URL", async (t) => {
@@ -482,7 +480,7 @@ test("doctor rejects a declared reserved secret key as a runtime base URL", asyn
   await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), manifest);
   await writeFile(
     path.join(root, ".env.example"),
-    "BENCHROUTER_API_KEY=\nBENCHROUTER_ACCOUNT_TOKEN=\nOPENAI_API_KEY=\n"
+    "BENCHROUTER_ACCOUNT_TOKEN=\r\nOPENAI_API_KEY=\r\nBENCHROUTER_ROUTE=app/chat\r\n"
   );
 
   const result = await runDoctor(root, "https://api.benchrouter.com", {
@@ -490,10 +488,9 @@ test("doctor rejects a declared reserved secret key as a runtime base URL", asyn
   });
 
   assert.equal(result.status, 1);
-  assert.match(
-    result.stderr,
-    /\.env\.example includes CI-only BenchRouter env vars: BENCHROUTER_ACCOUNT_TOKEN/
-  );
+  assert.ok(result.stderr.includes(".env.example:1: remove the BENCHROUTER_ACCOUNT_TOKEN= assignment."));
+  assert.ok(result.stderr.includes(".env.example:3: remove the BENCHROUTER_ROUTE= assignment. Send the route ID as the model"));
+
 });
 
 test("doctor activation selects one route from canonical multi-route YAML", async (t) => {
@@ -531,7 +528,7 @@ test("doctor uses the Anthropic API root and validates repository-executable ref
   assert.equal(result.status, 0, result.stderr);
   assert.match(
     result.stdout,
-    /runtime host checklist: set BENCHROUTER_API_KEY .* ANTHROPIC_BASE_URL to https:\/\/api\.benchrouter\.com(?:\s|$)/
+    /runtime host checklist: set the application's existing API key variable .* ANTHROPIC_BASE_URL to https:\/\/api\.benchrouter\.com(?:\s|$)/
   );
   assert.doesNotMatch(result.stdout, /ANTHROPIC_BASE_URL to https:\/\/api\.benchrouter\.com\/v1/);
   assert.doesNotMatch(result.stderr, /must be a JSON array|no runnable cases|scorer/);
@@ -718,7 +715,7 @@ test("doctor accepts a local workflow before GitHub registers the first push", a
   assert.match(result.stdout, /BenchRouter doctor passed/);
 });
 
-test("init prints the runtime key, keeps OIDC keyless, and leaves runtime env examples unchanged", async (t) => {
+test("init prints the runtime key and writes the recorded app env template without secrets", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-init-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, ".benchrouter"), { recursive: true });
@@ -729,12 +726,14 @@ test("init prints the runtime key, keeps OIDC keyless, and leaves runtime env ex
   }
   await writeFile(path.join(root, "package.json"), `${JSON.stringify({ scripts: {} }, null, 2)}\n`);
 
+  const envExample = await readFile(new URL("./fixtures/setup-packet/env.example.txt", import.meta.url), "utf8");
   const setupServer = await startFixtureProxy(t, {
     status: 200,
     body: {
       repo_full_name: "example/app",
       setup_packet: {
         files: [
+          { path: ".env.example", content: envExample },
           {
             path: ".benchrouter/SETUP_README.md",
             content: "# BenchRouter setup\n"
@@ -751,12 +750,6 @@ test("init prints the runtime key, keeps OIDC keyless, and leaves runtime env ex
         package_json: {
           scripts: LOCAL_SCRIPTS,
           dev_dependencies: []
-        },
-        runtime_env: {
-          BENCHROUTER_API_KEY: "<runtime key>",
-          OPENAI_BASE_URL: "https://api.benchrouter.com/v1",
-          BENCHROUTER_EVAL_API_KEY: "<github eval key>",
-          BENCHROUTER_EVAL_RUN_ID: "<ci only>"
         },
         setup_api_keys: {
           production: { key: "br_live_runtime_fixture" }
@@ -816,8 +809,12 @@ test("init prints the runtime key, keeps OIDC keyless, and leaves runtime env ex
   // This packet has no .gitignore (no eval), so init creates none.
   assert.equal(existsSync(path.join(root, ".benchrouter/.gitignore")), false);
 
-  assert.equal(existsSync(path.join(root, ".env.example")), false);
-  assert.match(result.stdout, /Runtime env configuration is deferred until activation/);
+  const templatePath = path.join(root, ".env.example");
+  assert.equal(await readFile(templatePath, "utf8"), envExample);
+  assert.ok(envExample.includes("OPENAI_API_KEY=\n"));
+  assert.ok(envExample.includes("OPENAI_BASE_URL=https://api.benchrouter.com/v1\n"));
+  assert.ok(!envExample.includes("BENCHROUTER_"));
+
 });
 
 test("add-route init merges only requested preview routes and preserves local manifest config", async (t) => {
@@ -956,12 +953,16 @@ test("init dry run lists what it would write apart from what it would skip", asy
   await mkdir(path.join(root, ".benchrouter"), { recursive: true });
   await writeFile(path.join(root, ".benchrouter/cases.compose.json"), "[\"customer edits\"]\n");
   await writeFile(path.join(root, ".benchrouter/SETUP_README.md"), "# Same\n");
+  const customerEnv = "CUSTOM_KEY=\nCUSTOM_URL=\n";
+  await writeFile(path.join(root, ".dev.vars.example"), customerEnv);
+  const envExample = await readFile(new URL("./fixtures/setup-packet/env.example.txt", import.meta.url), "utf8");
   const setupServer = await startFixtureProxy(t, {
     status: 200,
     body: {
       repo_full_name: "example/app",
       setup_packet: {
         files: [
+          { path: ".env.example", content: envExample },
           { path: ".benchrouter/README.md", content: "# BenchRouter\n" },
           { path: ".benchrouter/.gitignore", content: "results/\n" },
           { path: ".benchrouter/SETUP_README.md", content: "# Same\n" },
@@ -984,10 +985,12 @@ test("init dry run lists what it would write apart from what it would skip", asy
   // The packet's .gitignore also lists the local runtime files the CLI writes.
   assert.ok(result.stdout.includes("+results/\n+bootstrap.mjs\n+trust.json\n"), result.stdout);
   assert.ok(result.stdout.includes("Unchanged (1):\n  .benchrouter/SETUP_README.md\n"), result.stdout);
-  assert.ok(result.stdout.includes("Would skip 2 file(s):\n  .benchrouter/cases.compose.json (it differs from BenchRouter's copy; --overwrite-user-edits replaces it)\n  package.json (no package.json found, so no scripts update)\n"), result.stdout);
+  assert.ok(result.stdout.includes("Would skip 3 file(s):\n  .env.example (keeping the application's .dev.vars.example)\n  .benchrouter/cases.compose.json (it differs from BenchRouter's copy; --overwrite-user-edits replaces it)\n  package.json (no package.json found, so no scripts update)\n"), result.stdout);
   assert.ok(!result.stdout.includes("would write"), result.stdout);
   assert.equal(await readFile(path.join(root, ".benchrouter/cases.compose.json"), "utf8"), "[\"customer edits\"]\n");
   assert.equal(existsSync(path.join(root, ".benchrouter/README.md")), false);
+  assert.equal(existsSync(path.join(root, ".env.example")), false);
+  assert.equal(await readFile(path.join(root, ".dev.vars.example"), "utf8"), customerEnv);
 });
 
 test("re-init without --force keeps a customer .gitignore and merges the local runtime lines into it", async (t) => {
@@ -1622,14 +1625,16 @@ test("init with the CLI login sends it as the bearer and needs a repository", as
 
   const loggedIn = await runCli(["init", "--repo", "example/app", ...route], root, { BENCHROUTER_ACCOUNT_TOKEN: "br_ctrl_init" });
   assert.equal(loggedIn.status, 0, loggedIn.stderr);
-  assert.equal(setupServer.requests[0].url, "/v1/control/setup-packet");
-  assert.equal(setupServer.requests[0].authorization, "Bearer br_ctrl_init");
-  assert.equal(setupServer.requests[0].body.repo_full_name, "example/app");
+  assert.equal(setupServer.requests[0].url, "/v1/setup/repos");
+  assert.equal(setupServer.requests[1].url, "/v1/control/setup-packet");
+  assert.equal(setupServer.requests[1].authorization, "Bearer br_ctrl_init");
+  assert.equal(setupServer.requests[1].body.repo_full_name, "example/app");
 
   // An explicit setup key from the setup page still wins over the login.
   const setupKey = await runCli(["init", "--repo", "example/app", "--setup-key", "br_setup_init", ...route], root, { BENCHROUTER_ACCOUNT_TOKEN: "br_ctrl_init" });
   assert.equal(setupKey.status, 0, setupKey.stderr);
-  assert.equal(setupServer.requests[1].authorization, "Bearer br_setup_init");
+  assert.equal(setupServer.requests[2].url, "/v1/control/setup-packet");
+  assert.equal(setupServer.requests[2].authorization, "Bearer br_setup_init");
 });
 
 test("upgrade and init print the nested error message, not raw JSON", async (t) => {
@@ -2308,7 +2313,7 @@ async function startFixtureProxy(t, responseFixture) {
       url: request.url,
       authorization: request.headers.authorization,
       contentType: request.headers["content-type"],
-      body: JSON.parse(rawBody)
+      body: rawBody ? JSON.parse(rawBody) : null
     });
     await responseFixture.onRequest?.({ requestIndex: requests.length - 1, request, rawBody });
 

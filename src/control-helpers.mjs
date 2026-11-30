@@ -22,6 +22,22 @@ export async function refreshRepoAccess(client) {
   return apiRequest({ ...client, ...customerPaths.setupRepos("repos refresh") });
 }
 
+// SETUP-001: use the synced installation's URL when available, or the public installer.
+export function repoInstallHint(body, repoFullName) {
+  const [owner] = repoFullName.toLowerCase().split("/");
+  const installations = Array.isArray(body?.installations) ? body.installations : [];
+  const installation = installations.find((item) => typeof item?.owner_login === "string" && item.owner_login.toLowerCase() === owner);
+  const url = installation?.install_url || "https://github.com/apps/benchrouter/installations/new";
+  const access = body ? `GitHub access does not list ${repoFullName}.` : `GitHub repository access is unavailable for ${repoFullName}.`;
+  return `${access} To grant the BenchRouter GitHub App access, open ${url} and select the repository. If you already granted access, run \`${REPOS_REFRESH_COMMAND}\`.`;
+}
+
+export function findSyncedRepo(body, repoFullName) {
+  const repos = Array.isArray(body?.repos) ? body.repos : [];
+  const wanted = repoFullName.toLowerCase();
+  return repos.find((repo) => typeof repo?.repo_full_name === "string" && repo.repo_full_name.toLowerCase() === wanted);
+}
+
 /** One line for a failed automatic refresh. Never throws. */
 export function refreshFailureLine(error) {
   if (error?.code === "github_reauth_required") {

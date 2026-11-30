@@ -29,13 +29,21 @@ npx --yes benchrouter@latest doctor --full
 ```
 
 `login` authorizes the CLI once in your browser. After that, `init`, `upgrade`,
-`doctor` and the read commands use the login; no setup key or upgrade token is
-needed. `doctor` and `upgrade` end with one line that says what is left, for example
+`doctor` and the read commands use the login. The first route in a new repository needs a setup key.
+`doctor` and `upgrade` end with one line that says what is left, for example
 `Done: kit 0.1.0 · 3 routes OK · nothing left to do`.
 
 ## Initialize a repository
 
-Run `init` from the repository that will use BenchRouter:
+[Install the BenchRouter GitHub App](https://github.com/apps/benchrouter/installations/new).
+Select your GitHub account and grant access to the repository. For the account
+`example-org`, BenchRouter prints
+`https://github.com/apps/benchrouter/installations/new?suggested_target_id=example-org`.
+
+Run `benchrouter login`, then `benchrouter repos refresh`. Check that `benchrouter repos list`
+shows the repository. If the repository has no BenchRouter group, run
+`benchrouter setup create --repo owner/repo --yes` and pass the returned key to
+`init` with `--setup-key`. Run `init` from the repository root.
 
 ```bash
 npx --yes benchrouter@latest init \
@@ -177,9 +185,14 @@ Before the first reference run there is no measured spend, so only
 the declared customer secrets and the scoped BenchRouter eval contract.
 
 A setup key, when you use one, comes from the signed-in BenchRouter setup page. It
-is scoped to one GitHub repository. A successful setup can return one runtime key:
-`BENCHROUTER_API_KEY`. Install that key only in the application host. If it is
-lost, create a replacement at https://benchrouter.com/keys.
+is scoped to one GitHub repository. Init can return a BenchRouter runtime key. When you activate the route, set the
+application's existing API key variable to that key in the application host.
+Set its base URL variable to the BenchRouter SDK base URL and send the route ID as
+the model. For example, keep `OPENAI_API_KEY` and `OPENAI_BASE_URL` for an OpenAI SDK.
+If you lose the key, create a replacement at https://benchrouter.com/keys.
+
+Init creates `.env.example` when the repository has no env example. Match the names
+to the variables your app reads. Keep the key placeholder empty in the file.
 
 BenchRouter Evals does not use a stored GitHub Actions key. The generated
 workflow uses GitHub OIDC with `id-token: write` to get a short-lived eval token.
@@ -496,9 +509,8 @@ one JSON object with the session, setup code, command, and agent prompt.
 The setup code is printed once and never saved; pass it to `init --setup-key`.
 `setup create` looks up the repository ID and the GitHub App installation ID for
 `--repo` (or the current git remote) from your synced GitHub access, as
-`repos list` shows them. If the repository is missing, run `repos refresh` or
-open the BenchRouter setup page once, or pass `--repository-id` and
-`--installation-id` yourself.
+`repos list` shows them. If the repository is missing, open the install link printed by the CLI, grant access
+to that repository, then run `repos refresh`.
 
 To add a route to a repository that already has BenchRouter:
 

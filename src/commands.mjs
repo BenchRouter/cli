@@ -5,6 +5,8 @@ import { adminPaths, adminKeysMintBrowserSessionRequired, customerPaths, publicP
 import {
   accountClient,
   accountRequest,
+  findSyncedRepo,
+  repoInstallHint,
   refreshRepoAccess,
   adminRequest,
   emit,
@@ -342,28 +344,27 @@ async function runSetup(ctx) {
  * without case. The server lists active installations first, so the first match wins.
  */
 async function resolveSetupRepository(ctx, repoFullName) {
-  const body = await accountRequest(ctx, customerPaths.setupRepos("setup create"));
-  const wanted = repoFullName.toLowerCase();
-  const repos = Array.isArray(body?.repos) ? body.repos : [];
-  const match = repos.find((repo) => typeof repo?.repo_full_name === "string" && repo.repo_full_name.toLowerCase() === wanted);
+  let body;
+  try {
+    body = await accountRequest(ctx, customerPaths.setupRepos("setup create"));
+  } catch (error) {
+    if (error?.code === "account_selection_required") {
+      const hint = repoInstallHint(null, repoFullName);
+      if (ctx.args.json) return ctx.fail(`${error.message} ${hint}`, error.code);
+      process.stderr.write(`${hint}\n`);
+    }
+    throw error;
+  }
+  const match = findSyncedRepo(body, repoFullName);
   if (match && typeof match.repository_id === "string" && match.repository_id !== ""
     && Number.isInteger(match.installation_id) && match.installation_id > 0) {
     return { repositoryId: match.repository_id, installationId: match.installation_id };
   }
   if (match) return ctx.fail(`BenchRouter listed ${repoFullName} without a repository ID and installation ID.`, "setup_repo_invalid");
-  const owner = wanted.split("/")[0];
-  const installation = (Array.isArray(body?.installations) ? body.installations : [])
-    .find((item) => typeof item?.owner_login === "string" && item.owner_login.toLowerCase() === owner);
-  const installHint = installation?.install_url
-    ? ` If the BenchRouter GitHub App does not include this repository, add it: ${installation.install_url}`
-    : " If the BenchRouter GitHub App is not installed for this owner, install it from https://benchrouter.com/cli.";
-  return ctx.fail(
-    `Your synced GitHub access does not list ${repoFullName} with push, maintain or admin rights. ` +
-      "Run `benchrouter repos refresh` (or open the BenchRouter setup page once) to refresh GitHub access, then retry." +
-      installHint +
-      " You can also pass --repository-id and --installation-id from `benchrouter repos list`.",
-    "setup_repo_not_found"
-  );
+  const hint = repoInstallHint(body, repoFullName);
+  const message = `Your synced GitHub access does not list ${repoFullName} with push, maintain or admin rights.`;
+  if (!ctx.args.json) process.stderr.write(`${hint}\n`);
+  return ctx.fail(ctx.args.json ? `${message} ${hint}` : message, "setup_repo_not_found");
 }
 
 function requireRepoFullName(ctx, usageName) {
