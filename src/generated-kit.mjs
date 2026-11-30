@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { constants } from "node:fs";
 import { access, lstat, mkdir, open, realpath, rename, rm, rmdir } from "node:fs/promises";
@@ -13,6 +13,7 @@ import { parseYamlDocument, readRouteManifest } from "./route-manifest.mjs";
 // (gitignored); kits before the eval-action stub committed them, so the upgrade deletes those.
 export const BOOTSTRAP_PATH = ".benchrouter/bootstrap.mjs";
 export const TRUST_PATH = ".benchrouter/trust.json";
+export const RUNTIME_KEY_PATH = ".benchrouter/runtime-key";
 export const GITIGNORE_PATH = ".benchrouter/.gitignore";
 export const WORKFLOW_PATH = ".github/workflows/benchrouter-evals.yml";
 export const LOCAL_SCRIPTS = {
@@ -761,10 +762,10 @@ export async function stageFileApplication({ outputDir, files, onFile }) {
 // The CLI-side kit changes an upgrade makes besides the server's files: the local scripts, the
 // .gitignore lines for the local runtime files, and deletion of the committed legacy copies.
 // init passes the packet's package.json instructions, the paths it already plans, and the packet's paths.
-export function prepareLocalKitFiles(outputDir, { packageJson = { scripts: LOCAL_SCRIPTS }, planned = [], packet = [] } = {}) {
+export function prepareLocalKitFiles(outputDir, { packageJson = { scripts: LOCAL_SCRIPTS }, planned = [], packet = [], ensureIgnore = false } = {}) {
   return [
     ...preparePackageJson(outputDir, packageJson),
-    ...(planned.includes(GITIGNORE_PATH) ? [] : prepareGitignore(outputDir)),
+    ...(planned.includes(GITIGNORE_PATH) ? [] : prepareGitignore(outputDir, ensureIgnore)),
     ...prepareLegacyRuntimeDeletions(outputDir).filter((file) => !packet.includes(file.path))
   ];
 }
@@ -777,10 +778,10 @@ export async function applyUpgradePacket({ outputDir, files, onFile }) {
   await (await stageFileApplication({ outputDir, files: planUpgradeFiles(outputDir, files), onFile })).commit();
 }
 
-const GITIGNORE_LINES = ["bootstrap.mjs", "trust.json"];
+const GITIGNORE_LINES = ["bootstrap.mjs", "trust.json", "/runtime-key"];
 
 // Adds the local runtime files to .benchrouter/.gitignore. A planned packet copy (init) gets the
-// lines; otherwise an existing file on disk does. A repo without the file (no eval) gets none.
+// lines; otherwise the local copy does. Init also creates it for a repo without an eval.
 export function ensureGitignoreLines(content) {
   const lines = new Set(content.replaceAll("\r\n", "\n").split("\n").map((line) => line.trim()));
   const missing = GITIGNORE_LINES.filter((line) => !lines.has(line) && !lines.has("/" + line));
@@ -790,12 +791,73 @@ export function ensureGitignoreLines(content) {
   return base + missing.map((line) => line + newline).join("");
 }
 
-function prepareGitignore(outputDir) {
+function prepareGitignore(outputDir, create = false) {
   const target = path.join(outputDir, GITIGNORE_PATH);
-  if (!existsSync(target)) return [];
-  const previousContent = readFileSync(target, "utf8");
-  const content = ensureGitignoreLines(previousContent);
+  const previousContent = existsSync(target) ? readFileSync(target, "utf8") : null;
+  if (previousContent === null && !create) return [];
+  const content = ensureGitignoreLines(previousContent ?? "");
   return content === previousContent ? [] : [{ path: GITIGNORE_PATH, previousContent, content }];
+}
+
+// Reserve the ignored path before minting a key that the server can only return once.
+export async function withRuntimeKeyFile(outputDir, mint) {
+  await preflightFileApplication(outputDir, [{ path: GITIGNORE_PATH }]);
+  const ignore = prepareGitignore(outputDir, true);
+  if (ignore.length > 0) await (await stageFileApplication({ outputDir, files: ignore })).commit();
+  const context = await applicationRoot(outputDir);
+  const { target } = await destination(context, RUNTIME_KEY_PATH);
+  if (gitTracks(outputDir, RUNTIME_KEY_PATH)) throw new Error(`Remove ${RUNTIME_KEY_PATH} from Git before creating a runtime key.`);
+  const inGit = spawnSync("git", ["-C", outputDir, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).stdout?.trim() === "true";
+  if (inGit && spawnSync("git", ["-C", outputDir, "check-ignore", "-q", "--", RUNTIME_KEY_PATH], { stdio: "ignore" }).status !== 0) {
+    throw new Error(`Add /${path.basename(RUNTIME_KEY_PATH)} to ${GITIGNORE_PATH} before creating a runtime key.`);
+  }
+
+  let handle;
+  try { handle = await open(target, "wx", 0o600); }
+  catch (error) {
+    if (error.code === "EEXIST") {
+      const existing = lstatSync(target, { throwIfNoEntry: false });
+      if (!existing?.isFile()) throw new Error(`${RUNTIME_KEY_PATH} must be a regular file.`);
+      if (existing.size === 0) throw new Error(`${RUNTIME_KEY_PATH} is reserved by a key creation attempt. If that command has stopped, delete the empty file and check the Keys page before retrying.`);
+      throw new Error(`Move the existing key from ${RUNTIME_KEY_PATH} into your secret store, then delete the file before creating another key.`);
+    }
+    throw error;
+  }
+  const identity = await handle.stat();
+  let complete = false;
+  const removeIncompleteFile = () => {
+    const current = lstatSync(target, { throwIfNoEntry: false });
+    if (!complete && current && sameIdentity(current, identity)) unlinkSync(target);
+  };
+  // Init's existing API error path calls process.exit. Remove an unused reservation there too.
+  const interrupt = () => process.exit(130);
+  const terminate = () => process.exit(143);
+  process.once("exit", removeIncompleteFile);
+  process.once("SIGINT", interrupt);
+  process.once("SIGTERM", terminate);
+  try {
+    await handle.chmod(0o600);
+    return await mint(async (key) => {
+      await destination(context, RUNTIME_KEY_PATH);
+      const current = await lstat(target);
+      if (!sameIdentity(current, identity)) throw boundaryError(`${RUNTIME_KEY_PATH} changed during key creation. Rotate the key and retry.`);
+      if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new runtime key.");
+      try {
+        await handle.chmod(0o600);
+        await handle.writeFile(key);
+        complete = true;
+        await handle.sync();
+      } catch {
+        throw new Error(`Could not save the runtime key to ${RUNTIME_KEY_PATH}. Check the Keys page before retrying.`);
+      }
+    });
+  } finally {
+    process.removeListener("SIGINT", interrupt);
+    process.removeListener("SIGTERM", terminate);
+    process.removeListener("exit", removeIncompleteFile);
+    try { await handle.close(); }
+    finally { removeIncompleteFile(); }
+  }
 }
 
 // Recognizes BenchRouter's own committed copies: trust.json by its schema, the bootstrap by the

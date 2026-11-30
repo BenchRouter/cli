@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -715,7 +715,7 @@ test("doctor accepts a local workflow before GitHub registers the first push", a
   assert.match(result.stdout, /BenchRouter doctor passed/);
 });
 
-test("init prints the runtime key and writes the recorded app env template without secrets", async (t) => {
+test("init stores the runtime key at mode 0600 and writes the recorded app env template without secrets", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-init-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, ".benchrouter"), { recursive: true });
@@ -752,7 +752,7 @@ test("init prints the runtime key and writes the recorded app env template witho
           dev_dependencies: []
         },
         setup_api_keys: {
-          production: { key: "br_live_runtime_fixture" }
+          production: { key: "br_live_runtime_fixture_for_cli_tests" }
         }
       }
     }
@@ -773,6 +773,8 @@ test("init prints the runtime key and writes the recorded app env template witho
       "openai",
       "--provider-ref",
       "gpt-4o-mini-2024-07-18",
+      "--api-key-env",
+      "OPENAI_API_KEY",
       "--base-url-env",
       "OPENAI_BASE_URL",
       "--api-family",
@@ -795,9 +797,14 @@ test("init prints the runtime key and writes the recorded app env template witho
   // EVAL-012: the setup request carries the call site's base URL env and API family together.
   assert.deepEqual(setupServer.requests[0].body.route.call_site, { base_url_env: "OPENAI_BASE_URL", api_family: "openai_chat_completions" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Runtime\/host BENCHROUTER_API_KEY: br_live_runtime_fixture/);
+  assert.ok(!result.stdout.includes("br_live_runtime_fixture_for_cli_tests"));
+  assert.ok(!result.stderr.includes("br_live_runtime_fixture_for_cli_tests"));
+  assert.ok(result.stdout.includes("Runtime key br_live_runtime_… saved to .benchrouter/runtime-key."));
+  assert.ok(result.stdout.includes("gh secret set OPENAI_API_KEY < .benchrouter/runtime-key"));
+  assert.ok(result.stdout.includes("vercel env add OPENAI_API_KEY production --sensitive < .benchrouter/runtime-key"));
+  assert.ok(result.stdout.includes("fly secrets import"));
+  assert.ok(result.stdout.includes("rm -- .benchrouter/runtime-key"));
   assert.doesNotMatch(result.stdout, /BENCHROUTER_EVAL_API_KEY/);
-  assert.match(result.stdout, /Store it now/);
   assert.match(result.stdout, /Tell your coding agent: read \.benchrouter\/SETUP_README\.md/);
   assert.match(result.stdout, /evaluation PR, eval evidence, scorer, calibration, and later activation/);
   assert.match(result.stdout, /Keep production code and host configuration unchanged in the evaluation PR/);
@@ -806,8 +813,10 @@ test("init prints the runtime key and writes the recorded app env template witho
   assert.doesNotMatch(result.stdout + result.stderr, /@benchrouter\/cli/);
   assert.equal(existsSync(path.join(root, ".benchrouter/bootstrap.mjs")), false);
   assert.match(result.stdout, /deleted \.benchrouter\/bootstrap\.mjs/);
-  // This packet has no .gitignore (no eval), so init creates none.
-  assert.equal(existsSync(path.join(root, ".benchrouter/.gitignore")), false);
+  const keyPath = path.join(root, ".benchrouter/runtime-key");
+  assert.ok((await readFile(keyPath, "utf8")) === "br_live_runtime_fixture_for_cli_tests");
+  assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
+  assert.equal(spawnSync("git", ["-C", root, "check-ignore", "-q", ".benchrouter/runtime-key"]).status, 0);
 
   const templatePath = path.join(root, ".env.example");
   assert.equal(await readFile(templatePath, "utf8"), envExample);
@@ -876,7 +885,7 @@ routes:
 `;
   const setupServer = await startFixtureProxy(t, {
     status: 200,
-    body: {
+    body: ({ requestIndex }) => ({
       repo_full_name: "example/app",
       setup_packet: {
         files: [
@@ -886,9 +895,11 @@ routes:
         ],
         package_json: { scripts: {}, dev_dependencies: [] },
         runtime_env: {},
-        setup_api_keys: { production: { key: "br_live_add_route" } }
+        ...(requestIndex < 2
+          ? { setup_api_keys: { production: { key: "br_live_add_route" } } }
+          : { keys_already_provisioned: true })
       }
-    }
+    })
   });
   const command = [
     "init", "--setup-key", "br_setup_add_route", "--repo", "example/app",
@@ -915,8 +926,12 @@ routes:
   assert.equal(Object.hasOwn(setupServer.requests[1].body, "dry_run"), false);
   assert.equal(setupServer.requests[1].body.routes.length, 1);
 
+  const keyPath = path.join(root, ".benchrouter/runtime-key");
+  assert.ok((await readFile(keyPath, "utf8")) === "br_live_add_route");
+  await rm(keyPath);
   const second = await runCli(command, root);
   assert.equal(second.status, 0, second.stderr);
+  assert.equal(existsSync(keyPath), false);
   assert.equal(await readFile(path.join(root, ".benchrouter/benchrouter.yml"), "utf8"), merged);
   assert.equal(setupServer.requests.length, 4);
 });
@@ -983,7 +998,7 @@ test("init dry run lists what it would write apart from what it would skip", asy
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes("Would change 2 file(s):\n  create .benchrouter/README.md\n  create .benchrouter/.gitignore\n"), result.stdout);
   // The packet's .gitignore also lists the local runtime files the CLI writes.
-  assert.ok(result.stdout.includes("+results/\n+bootstrap.mjs\n+trust.json\n"), result.stdout);
+  assert.ok(result.stdout.includes("+results/\n+bootstrap.mjs\n+trust.json\n+/runtime-key\n"), result.stdout);
   assert.ok(result.stdout.includes("Unchanged (1):\n  .benchrouter/SETUP_README.md\n"), result.stdout);
   assert.ok(result.stdout.includes("Would skip 3 file(s):\n  .env.example (keeping the application's .dev.vars.example)\n  .benchrouter/cases.compose.json (it differs from BenchRouter's copy; --overwrite-user-edits replaces it)\n  package.json (no package.json found, so no scripts update)\n"), result.stdout);
   assert.ok(!result.stdout.includes("would write"), result.stdout);
@@ -1016,7 +1031,7 @@ test("re-init without --force keeps a customer .gitignore and merges the local r
   ], root);
   assert.equal(result.status, 0, result.stderr);
   assert.ok(result.stdout.includes("Would change 1 file(s):\n  update .benchrouter/.gitignore\n"), result.stdout);
-  assert.ok(result.stdout.includes(" # ours\n results/\n+bootstrap.mjs\n+trust.json\n"), result.stdout);
+  assert.ok(result.stdout.includes(" # ours\n results/\n+bootstrap.mjs\n+trust.json\n+/runtime-key\n"), result.stdout);
   assert.ok(result.stdout.includes(".benchrouter/.gitignore (it differs from BenchRouter's copy;"), result.stdout);
 });
 
@@ -1972,7 +1987,7 @@ async function createUpgradeTarget(t, { writeManifest = true } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-upgrade-target-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, ".benchrouter"), { recursive: true });
-  await writeFile(path.join(root, ".benchrouter/.gitignore"), "bootstrap.mjs\ntrust.json\n");
+  await writeFile(path.join(root, ".benchrouter/.gitignore"), "bootstrap.mjs\ntrust.json\n/runtime-key\n");
   if (writeManifest) {
     await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), manifestYaml());
   }

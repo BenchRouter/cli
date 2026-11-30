@@ -6,7 +6,7 @@ import * as readline from "node:readline/promises";
 import { isMap, isSeq } from "yaml";
 import { LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
 import { apiRequest, ApiError, responseError } from "./http.mjs";
-import { findSyncedRepo, isRepoAccessStale, repoInstallHint, refreshRepoAccess, refreshFailureLine } from "./control-helpers.mjs";
+import { findSyncedRepo, isRepoAccessStale, refreshRepoAccess, refreshFailureLine, waitForSyncedRepo } from "./control-helpers.mjs";
 import { isControlPlaneCommand, runControlCommand } from "./commands.mjs";
 import { controlUsageText, internalControlUsageLines, topLevelControlUsageLines } from "./usage-text.mjs";
 import { CliUsageError, runRepoRead } from "./repo-read.mjs";
@@ -14,7 +14,9 @@ import { normalizeRouteManifest, parseYamlDocument, rawCaseRefs, readRouteManife
 import { CLI_VERSION, newerVersionNotice } from "./version.mjs";
 import { unifiedDiff } from "./line-diff.mjs";
 import { customerPaths } from "./control-api.mjs";
-import { applyUpgradePacket, readKitVersion, planUpgradeFiles, preserveCustomerSetup, inspectSignedKit, prepareLocalKitFiles, ensureGitignoreLines, preflightFileApplication, stageFileApplication, writeLocalRuntime, UPGRADE_GENERATED_PATHS, GITIGNORE_PATH, WORKFLOW_PATH, LOCAL_SCRIPTS, LEGACY_LOCAL_SCRIPTS, DEAD_EVAL_SCRIPT } from "./generated-kit.mjs";
+import { applyUpgradePacket, readKitVersion, planUpgradeFiles, preserveCustomerSetup, inspectSignedKit, prepareLocalKitFiles, ensureGitignoreLines, preflightFileApplication, stageFileApplication, withRuntimeKeyFile, writeLocalRuntime, UPGRADE_GENERATED_PATHS, GITIGNORE_PATH, WORKFLOW_PATH, LOCAL_SCRIPTS, LEGACY_LOCAL_SCRIPTS, DEAD_EVAL_SCRIPT } from "./generated-kit.mjs";
+
+import { redactRuntimeKeys, runtimeKeyInstructions, runtimeKeyPrefix, validateApiKeyEnv } from "./runtime-key.mjs";
 
 // A reader that closes early (`benchrouter init --dry-run | head`) only ends the output. The
 // command still finishes; later stdout writes are dropped instead of crashing with EPIPE.
@@ -27,7 +29,7 @@ process.stdout.on("error", (error) => {
 const OPTION_NAMES = Symbol("option names");
 // Flags that every command reads only as on or off.
 const BOOLEAN_FLAGS = new Set(["help", "json", "yes", "dry-run", "force", "overwrite-user-edits", "save-token",
-  "live-chat-completions", "skip-github-workflow", "check-default-branch", "full"]);
+  "live-chat-completions", "skip-github-workflow", "check-default-branch", "full", "stdout"]);
 const args = parseArgs(process.argv.slice(2));
 const command = args._[0] ?? "help";
 const EXECUTABLE_EVAL_PACK_FIELDS = new Set([
@@ -94,7 +96,7 @@ const API_FAMILIES = new Set([
 const READ_COMMAND_FLAGS = ["help", "repo", "setup-key", "account-token", "api-url", "json", "route"];
 const LOCAL_COMMAND_FLAGS = {
   init: ["help", "json", "repo", "route", "route-id", "name", "incumbent-model", "provider-id", "provider-ref", "eval-pack", "eval-command",
-    "code-ref", "base-url-env", "api-family", "api-url", "dry-run", "force", "overwrite-user-edits", "output-dir", "setup-key", "account-token", "save-token"],
+    "code-ref", "api-key-env", "base-url-env", "api-family", "api-url", "dry-run", "force", "overwrite-user-edits", "output-dir", "setup-key", "account-token", "save-token"],
   doctor: ["help", "json", "repo", "setup-key", "account-token", "api-url", "output-dir", "phase", "route", "route-id", "full", "live-chat-completions", "skip-github-workflow", "check-default-branch"],
   models: ["help", "api-url", "filter", "json"],
   upgrade: ["help", "json", "account-token", "repo", "route", "route-id", "api-url", "output-dir", "yes", "dry-run"],
@@ -194,6 +196,15 @@ async function init() {
   const overwriteUserEdits = Boolean(args["overwrite-user-edits"]);
   const forceKitFiles = Boolean(args.force);
 
+  let apiKeyEnv;
+  try {
+    const name = stringArg("api-key-env");
+    if (args["api-key-env"] !== undefined && name === undefined) throw new Error("Pass a name to --api-key-env.");
+    apiKeyEnv = validateApiKeyEnv(name) ?? existingAppKeyEnv(outputDir, baseUrlEnvs);
+  } catch (error) {
+    fail(error.message);
+  }
+
   // The CLI login authorizes init for any repository the person can write; a setup key from the
   // setup page still works and wins when passed.
   let credential;
@@ -267,7 +278,8 @@ async function init() {
     fail(error instanceof Error ? error.message : "Could not validate the setup destination.");
   }
   if (credential.kind === "account") {
-    await checkInitRepoAccess({ apiUrl, token: credential.token }, repoFullName);
+    try { await checkInitRepoAccess({ apiUrl, token: credential.token }, repoFullName); }
+    catch (error) { fail(error.message, error.code); }
   }
   const previewResponse = await fetchSetupPacket({
     apiUrl,
@@ -336,7 +348,7 @@ async function init() {
   // A packet path is never a legacy deletion.
   const packetPaths = previewPacket.files.map((file) => file.path);
   const initLocalFiles = (packageJson) => prepareLocalKitFiles(outputDir, {
-    packageJson, packet: packetPaths, planned: plannedFiles.map((file) => file.path)
+    packageJson, packet: packetPaths, planned: plannedFiles.map((file) => file.path), ensureIgnore: true
   });
 
   if (dryRun) {
@@ -356,7 +368,7 @@ async function init() {
     }
     writeManifestWarnings(manifestWarnings);
     process.stdout.write("runtime env configuration is deferred until activation\n");
-    process.stdout.write("would request Runtime/host BENCHROUTER_API_KEY during a real init\n");
+    process.stdout.write("A real init saves a new runtime key to .benchrouter/runtime-key\n");
     return;
   }
 
@@ -375,22 +387,29 @@ async function init() {
 
   process.stdout.write("Set the application host variables when you activate the route.\n");
 
-  const commitResponse = await fetchSetupPacket({
-    apiUrl,
-    credential,
-    repoFullName,
-    routeSpecs,
-    dryRun: false,
-    recoveryUrl
-  });
-  const committedPacket = commitResponse.setup_packet;
+  const apply = async (saveKey) => {
+    const response = await fetchSetupPacket({ apiUrl, credential, repoFullName, routeSpecs, dryRun: false, recoveryUrl });
+    const packet = response.setup_packet;
+    const produced = packet.setup_api_keys?.production;
+    if (produced) {
+      await saveKey(produced.key);
+      const prefix = runtimeKeyPrefix(produced.key, produced.prefix);
+      process.stdout.write(runtimeKeyInstructions(prefix, outputDir, apiKeyEnv));
+    }
+    return packet;
+  };
+  let committedPacket;
+  try {
+    committedPacket = await withRuntimeKeyFile(outputDir, apply);
+  } catch (error) {
+    fail(error.message);
+  }
   if (committedPacket.keys_already_provisioned) {
     const rotateUrl = typeof committedPacket.rotate_url === "string" && committedPacket.rotate_url.length > 0
       ? committedPacket.rotate_url
       : "https://benchrouter.com/keys";
     process.stdout.write(`Runtime key already issued. Reuse the stored product key at activation. If it is lost, create a replacement at ${rotateUrl} or use benchrouter login followed by benchrouter keys create --product-id <product-id>. Do not restart setup to recover a key.\n`);
   }
-  printSetupApiKeys(committedPacket.setup_api_keys);
   await maybeSaveRepoReadToken(credential.token, targetRepo);
   printInitNextSteps();
 
@@ -791,15 +810,6 @@ async function maybeSaveRepoReadToken(token, repoFullName) {
   }
 }
 
-function printSetupApiKeys(setupApiKeys) {
-  if (!setupApiKeys?.production?.key) {
-    return;
-  }
-  process.stdout.write("\nBenchRouter generated a runtime API key. It is shown once:\n");
-  process.stdout.write(`- Runtime/host BENCHROUTER_API_KEY: ${setupApiKeys.production.key}\n`);
-  process.stdout.write("Store it now. If it is lost, create a replacement at https://benchrouter.com/keys.\n");
-}
-
 function printInitNextSteps() {
   process.stdout.write("\nNext steps:\n");
   process.stdout.write("- Tell your coding agent: read .benchrouter/SETUP_README.md before editing. It explains the evaluation PR, eval evidence, scorer, calibration, and later activation.\n");
@@ -821,11 +831,11 @@ async function checkInitRepoAccess(client, repoFullName) {
       ...client, ...customerPaths.setupRepos(), timeoutMs: 5000, retry503: false
     });
   } catch (error) {
-    if (error?.code === "account_selection_required") process.stderr.write(`${repoInstallHint(null, repoFullName)}\n`);
-    return;
+    if (error?.code !== "account_selection_required") return;
+    body = null;
   }
-  if (Array.isArray(body?.repos) && !findSyncedRepo(body, repoFullName)) {
-    process.stderr.write(`${repoInstallHint(body, repoFullName)}\n`);
+  if (body === null || (Array.isArray(body?.repos) && !findSyncedRepo(body, repoFullName))) {
+    await waitForSyncedRepo(client, repoFullName, body);
   }
 }
 
@@ -914,7 +924,9 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
     fail(`Setup packet request failed (${response.status}): ${errorText}`);
   }
 
-  return JSON.parse(responseText);
+  const answer = parseJson(responseText);
+  if (!answer?.setup_packet) fail("BenchRouter returned an invalid setup packet.");
+  return answer;
 }
 
 async function readCommand(kind) {
@@ -1655,6 +1667,13 @@ function proxyBaseUrlForApiFamily(apiUrl, apiFamily) {
   return apiFamily === "anthropic_messages" ? apiUrl.replace(/\/+$/, "") : proxyBaseUrl(apiUrl);
 }
 
+function existingAppKeyEnv(root, baseUrlEnvs) {
+  const template = resolveRuntimeEnvTemplate(root);
+  if (!template || baseUrlEnvs.length !== 1 || !baseUrlEnvs[0].endsWith("_BASE_URL")) return undefined;
+  const name = baseUrlEnvs[0].slice(0, -"_BASE_URL".length) + "_API_KEY";
+  return parseEnvExampleKeys(readFileSync(template.path, "utf8")).includes(name) ? name : undefined;
+}
+
 function resolveRuntimeEnvTemplate(root) {
   for (const relativePath of RUNTIME_ENV_TEMPLATE_NAMES) {
     const candidate = path.join(root, relativePath);
@@ -2180,6 +2199,9 @@ function stripUndefined(value) {
 }
 
 function fail(message, code = "command_failed", exitCode = 1) {
+  if (command === "init" || (command === "keys" && args._[1] === "create")) {
+    message = redactRuntimeKeys(message);
+  }
   if (args?.json) {
     process.stderr.write(`${JSON.stringify({ ok: false, error: { code, message } })}\n`);
   } else {
@@ -2329,7 +2351,12 @@ init uses your saved login (\`benchrouter login\`) for a repository that already
 BenchRouter group, including each route you add later. The first route of a repository
 with no group needs a setup key: run \`benchrouter setup create --repo owner/repo --yes\`
 and pass it with --setup-key (or BENCHROUTER_SETUP_KEY). A login-only init there stops
-with repo_not_found and prints that command.
+with repo_not_found and prints that command. If the repository is missing from the
+login's GitHub access, open the installer the CLI prints. Init waits for access and
+checks every 5 seconds for up to 10 minutes.
+
+A new runtime key is saved to the Git-ignored .benchrouter/runtime-key with mode 0600.
+Init prints its prefix and secret store commands. Delete the file after the import.
 
 Routes share one product. Pass repeated route triples during init; the generated
 .benchrouter/benchrouter.yml is the single route declaration. The generated kit
@@ -2347,6 +2374,7 @@ Options:
   --eval-pack <path>       Repeatable. Repository-executable eval JSON for the matching route.
   --eval-command <command>  Existing customer test command for optional local capture.
   --code-ref <path>       Repeatable. Call-site files recorded on the primary route.
+  --api-key-env <name>   The app's existing API key variable for the import commands.
   --base-url-env <name>   Required for each call site, including one that hardcodes its URL today.
                           Update the call site to read its LLM base URL from this environment variable.
                           Pass once for all routes or repeat once per route in the same order.

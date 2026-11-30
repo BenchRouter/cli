@@ -1,8 +1,10 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   defaultApiUrl,
   requireAccountCredential,
   requireAdminCredential,
-  apiRequest
+  apiRequest,
+  ApiError
 } from "./http.mjs";
 import * as render from "./render.mjs";
 import { customerPaths } from "./control-api.mjs";
@@ -29,13 +31,45 @@ export function repoInstallHint(body, repoFullName) {
   const installation = installations.find((item) => typeof item?.owner_login === "string" && item.owner_login.toLowerCase() === owner);
   const url = installation?.install_url || "https://github.com/apps/benchrouter/installations/new";
   const access = body ? `GitHub access does not list ${repoFullName}.` : `GitHub repository access is unavailable for ${repoFullName}.`;
-  return `${access} To grant the BenchRouter GitHub App access, open ${url} and select the repository. If you already granted access, run \`${REPOS_REFRESH_COMMAND}\`.`;
+  return `${access} To grant the BenchRouter GitHub App access, open ${url} and select the repository.`;
 }
 
 export function findSyncedRepo(body, repoFullName) {
   const repos = Array.isArray(body?.repos) ? body.repos : [];
   const wanted = repoFullName.toLowerCase();
   return repos.find((repo) => typeof repo?.repo_full_name === "string" && repo.repo_full_name.toLowerCase() === wanted);
+}
+
+// Refresh the existing login's GitHub grants while the owner completes the install.
+export async function waitForSyncedRepo(client, repoFullName, body) {
+  process.stderr.write(`${repoInstallHint(body, repoFullName)}\nWaiting for GitHub access to ${repoFullName}. Checking every 5 seconds for up to 10 minutes.\n`);
+  const signal = AbortSignal.timeout(10 * 60 * 1000);
+  let nextPoll = performance.now() + 5000;
+  let lastError;
+  while (!signal.aborted) {
+    try {
+      await sleep(Math.max(0, nextPoll - performance.now()), undefined, { signal });
+      nextPoll = performance.now() + 5000;
+      const refreshed = await refreshRepoAccess({ ...client, signal, retry503: false });
+      lastError = undefined;
+      const match = findSyncedRepo(refreshed, repoFullName);
+      if (match) return match;
+    } catch (error) {
+      if (signal.aborted) break;
+      if (error.networkError || error.status === 429 || error.status >= 500 ||
+          ["account_selection_required", "github_refresh_busy"].includes(error.code)) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  const detail = lastError
+    ? `Last refresh error: ${lastError.message}`
+    : "Grant repository access and retry.";
+  throw new ApiError(`Timed out waiting for GitHub access to ${repoFullName}. ${detail}`, {
+    code: "setup_repo_not_found"
+  });
 }
 
 /** One line for a failed automatic refresh. Never throws. */

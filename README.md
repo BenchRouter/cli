@@ -185,8 +185,24 @@ Before the first reference run there is no measured spend, so only
 the declared customer secrets and the scoped BenchRouter eval contract.
 
 A setup key, when you use one, comes from the signed-in BenchRouter setup page. It
-is scoped to one GitHub repository. Init can return a BenchRouter runtime key. When you activate the route, set the
-application's existing API key variable to that key in the application host.
+is scoped to one GitHub repository. When init creates a runtime key, it saves it
+to the Git-ignored `.benchrouter/runtime-key` with mode 0600 and prints only its
+prefix. Pass `--api-key-env OPENAI_API_KEY` or the name your app already uses.
+The CLI can also infer the name from an existing env example when it matches
+the `--base-url-env` prefix. Otherwise, replace the printed placeholder
+`BENCHROUTER_API_KEY` with your app's variable name.
+
+Use the command for your app's secret store. Delete the file only after the
+import succeeds. Move and delete the file before running init or creating another key.
+
+```sh
+gh secret set BENCHROUTER_API_KEY < .benchrouter/runtime-key
+vercel env add BENCHROUTER_API_KEY production --sensitive < .benchrouter/runtime-key
+{ printf '%s=' BENCHROUTER_API_KEY; cat .benchrouter/runtime-key; printf '\n'; } | fly secrets import
+rm -- .benchrouter/runtime-key
+```
+
+When you activate the route, configure the application host with the stored key.
 Set its base URL variable to the BenchRouter SDK base URL and send the route ID as
 the model. For example, keep `OPENAI_API_KEY` and `OPENAI_BASE_URL` for an OpenAI SDK.
 If you lose the key, create a replacement at https://benchrouter.com/keys.
@@ -499,9 +515,11 @@ using that key stops authenticating.
 A group can have several active runtime keys at once, so a rotation has no
 downtime: `keys create --product-id <id>`, deploy the new key, then
 `keys disable <old-key-id>` (`keys enable` undoes it), then `keys revoke` when
-nothing uses the old key. `keys create --yes --json` prints the secret once as
-`api_key.key`. `--yes` skips the confirmation of `create`, `disable`, `enable` and
-`revoke`. `keys list --product-id <id>` lists one group's keys.
+nothing uses the old key. By default, `keys create` stores the new key in
+`.benchrouter/runtime-key`. `keys create --yes --json` returns the file path
+and key metadata. Use `keys create --product-id <id> --yes --stdout` to pipe
+only the key to another command. The CLI refuses `--stdout` when stdout is a
+terminal. `keys list --product-id <id>` lists one group's keys.
 
 `setup create` starts a setup session and prints a one-time setup code plus an
 `npx --yes benchrouter@latest init` command. With `--yes --json`, stdout contains
@@ -509,8 +527,10 @@ one JSON object with the session, setup code, command, and agent prompt.
 The setup code is printed once and never saved; pass it to `init --setup-key`.
 `setup create` looks up the repository ID and the GitHub App installation ID for
 `--repo` (or the current git remote) from your synced GitHub access, as
-`repos list` shows them. If the repository is missing, open the install link printed by the CLI, grant access
-to that repository, then run `repos refresh`.
+`repos list` shows them. If the repository is missing, `setup create` and
+login-based `init` print the installer and wait for GitHub access. Grant access
+to the repository in your browser. The CLI refreshes every 5 seconds for up to
+10 minutes and continues when the repository appears.
 
 To add a route to a repository that already has BenchRouter:
 

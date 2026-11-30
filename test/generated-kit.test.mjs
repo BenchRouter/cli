@@ -434,7 +434,7 @@ test("SETUP-001 upgrade migrates a legacy kit: setup, post steps, runner and com
   assert.equal(existsSync(path.join(root, ".benchrouter/bootstrap.mjs")), false);
   assert.equal(existsSync(path.join(root, ".benchrouter/trust.json")), false);
   assert.deepEqual(JSON.parse(await readFile(path.join(root, "package.json"), "utf8")).scripts, { test: "node --test", ...LOCAL_SCRIPTS });
-  assert.equal(await readFile(path.join(root, ".benchrouter/.gitignore"), "utf8"), "results*.jsonl\nresults/\nbootstrap.mjs\ntrust.json\n");
+  assert.equal(await readFile(path.join(root, ".benchrouter/.gitignore"), "utf8"), "results*.jsonl\nresults/\nbootstrap.mjs\ntrust.json\n/runtime-key\n");
   assert.ok(changes.includes("deleted .benchrouter/bootstrap.mjs") && changes.includes("deleted .benchrouter/trust.json"), changes.join(", "));
   // A second upgrade of the migrated repo changes nothing.
   assert.equal(preserveCustomerSetup(migrated, kit.get(WORKFLOW_PATH)), migrated);
