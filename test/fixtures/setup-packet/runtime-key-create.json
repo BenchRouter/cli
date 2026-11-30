@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "control_token": {},
+  "control_tokens": [],
+  "api_key": {
+    "id": "key_2a36f7900b5e4ca1b2a55372839fd6b3",
+    "name": "grant runtime",
+    "prefix": "br_live_f1a2b3_f",
+    "product_id": "prod_exampleapp",
+    "product_label": "example/exampleapp",
+    "disabled_at": null,
+    "revoked_at": null,
+    "key": "br_live_f1a2b3_fixture_key_for_cli_tests"
+  },
+  "api_keys": [
+    {
+      "id": "key_2a36f7900b5e4ca1b2a55372839fd6b3",
+      "name": "grant runtime",
+      "prefix": "br_live_f1a2b3_f",
+      "product_id": "prod_exampleapp",
+      "product_label": "example/exampleapp",
+      "disabled_at": null,
+      "revoked_at": null
+    }
+  ],
+  "accounts": [],
+  "selected_account_id": null,
+  "visible_products": [],
+  "routes": [],
+  "membership_role": null
+}

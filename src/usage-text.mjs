@@ -243,16 +243,20 @@ ${ACCOUNT_FLAGS}`,
   "keys create": `Usage:
   benchrouter keys create --product-id <id> [--name text]
 
-The new runtime key is returned once by the server and printed once here.
-Store it in the application host; the CLI never writes runtime keys to disk.
-The group's other keys keep working.
+The CLI saves the key to .benchrouter/runtime-key with mode 0600 on Unix and adds it
+to .benchrouter/.gitignore. Windows does not restrict the file to its owner.
+Run the command printed for your secret store.
+Delete the file after the import succeeds. The group's other keys keep working.
 
-With --json, the secret is api_key.key; api_key also has id, name, prefix and
-product_id. --json needs --yes.
+--json returns key metadata and runtime_key_file, and needs --yes.
+--stdout writes only the key for a pipe or redirection. It needs --yes and
+refuses a terminal or --json.
 
 Options:
   --product-id <id>
   --name <text>
+  --api-key-env <name>   The app's existing API key variable for the import commands.
+  --stdout               Write the key to a pipe or redirected stdout.
   --yes, -y
 ${ACCOUNT_FLAGS}`,
   "keys revoke": `Usage:
@@ -403,7 +407,9 @@ ${ACCOUNT_FLAGS}`,
 Calls POST /v1/setup/sessions and prints the one-time setup code plus the
 server-authored init command. The code is never written to disk; pass it to
 \`benchrouter init --setup-key\`. The repository ID and GitHub App installation
-ID come from your synced GitHub access (\`benchrouter repos list\`).
+ID come from your synced GitHub access (\`benchrouter repos list\`). When the
+repository is missing, open the printed installer. The CLI checks every 5
+seconds for up to 10 minutes and continues when access appears.
 
 To add a route to a repository that already has BenchRouter, use
 --intent new_route, then rerun init with the new key and the new route's

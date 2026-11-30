@@ -168,18 +168,6 @@ export function renderApiKeysList(keys) {
   }
 }
 
-export function renderApiKeyCreate(body) {
-  const created = Array.isArray(body.api_keys) && body.api_keys.length > 0
-    ? body.api_keys
-    : body.api_key
-      ? [body.api_key]
-      : [];
-  process.stdout.write("Created API key(s). Secrets are shown once:\n");
-  for (const key of created) {
-    process.stdout.write(`- ${key.name ?? "unnamed"} (${key.prefix ?? "?"}): ${key.key}\n`);
-  }
-}
-
 /** Revoke returns ApiKeySummary + revoked_at. There is no secret in this body. */
 export function renderApiKeyRevoke(body, keyId) {
   const key = body.api_key ?? {};

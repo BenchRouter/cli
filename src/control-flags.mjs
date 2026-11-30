@@ -20,7 +20,7 @@ export const CONTROL_COMMAND_FLAGS = {
   "billing auto-reload setup": [...ACCOUNT_WRITE, "threshold", "amount"],
   "billing auto-reload disable": ACCOUNT_WRITE,
   "keys list": [...ACCOUNT, "product-id"],
-  "keys create": [...ACCOUNT_WRITE, "name", "product-id"],
+  "keys create": [...ACCOUNT_WRITE, "name", "product-id", "stdout", "api-key-env"],
   "keys revoke": [...ACCOUNT_WRITE, "key-id"],
   "keys disable": [...ACCOUNT_WRITE, "key-id"],
   "keys enable": [...ACCOUNT_WRITE, "key-id"],

@@ -5,6 +5,8 @@ import { adminPaths, adminKeysMintBrowserSessionRequired, customerPaths, publicP
 import {
   accountClient,
   accountRequest,
+  findSyncedRepo,
+  waitForSyncedRepo,
   refreshRepoAccess,
   adminRequest,
   emit,
@@ -13,13 +15,16 @@ import {
   subcommand,
   unknown
 } from "./control-helpers.mjs";
-import { ApiError } from "./http.mjs";
+import { apiRequest, ApiError } from "./http.mjs";
 import * as render from "./render.mjs";
 import { resolveControlUsageName } from "./usage-text.mjs";
 import { runLogin } from "./login.mjs";
 import { runDatabricksConnect } from "./databricks-connect.mjs";
 import { runDatabricksCommand } from "./databricks-commands.mjs";
 import { runFeedback } from "./feedback.mjs";
+
+import { RUNTIME_KEY_PATH, withRuntimeKeyFile } from "./generated-kit.mjs";
+import { runtimeKeyInstructions, runtimeKeyPrefix, validateApiKeyEnv } from "./runtime-key.mjs";
 
 export const CUSTOMER_ROOT_COMMANDS = new Set([
   "login",
@@ -223,12 +228,34 @@ async function runKeys(ctx) {
     const name = ctx.stringArg("name", "CLI key");
     const productId = ctx.stringArg("product-id");
     if (!productId) return ctx.usage(1, "keys create", "Missing --product-id.");
+    const toStdout = Boolean(ctx.args.stdout);
+    if (toStdout && process.stdout.isTTY) return ctx.fail("--stdout requires a pipe or redirection.", "stdout_is_tty");
+    if (toStdout && (ctx.args.json || !ctx.args.yes)) {
+      return ctx.fail("Use --stdout with --yes and without --json.", "invalid_stdout_options");
+    }
+    const apiKeyEnv = validateApiKeyEnv(optionValue(ctx, "api-key-env", "keys create"));
     await requireMutationConfirmation(
       ctx,
       render.mutationSummary("Create runtime API key", `name=${JSON.stringify(name)} product_id=${productId}`)
     );
-    const body = await accountRequest(ctx, customerPaths.apiKeyCreate({ name, productId }));
-    return emit(ctx, body, () => render.renderApiKeyCreate(body));
+    const mint = async (saveKey) => {
+      const body = await accountRequest(ctx, customerPaths.apiKeyCreate({ name, productId }));
+      const { id, key, prefix: statedPrefix } = body.api_key ?? {};
+      if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new runtime key.");
+      const prefix = runtimeKeyPrefix(key, statedPrefix);
+      try { await saveKey(key); }
+      catch (error) { throw new Error(`${error.message} Check the new key ${id ?? prefix} on the Keys page before retrying.`); }
+      return { ok: true, api_key: { id, name, prefix, product_id: productId }, runtime_key_file: RUNTIME_KEY_PATH };
+    };
+    if (toStdout) {
+      await mint((key) => new Promise((resolve, reject) => {
+        process.stdout.write(key, (error) => error ? reject(new Error("Could not pipe the runtime key. Rotate it and retry.")) : resolve());
+      }));
+      return;
+    }
+    const outputDir = process.cwd();
+    const result = await withRuntimeKeyFile(outputDir, mint);
+    return emit(ctx, result, () => process.stdout.write(runtimeKeyInstructions(result.api_key.prefix, outputDir, apiKeyEnv)));
   }
   if (sub === "revoke") {
     const keyId = ctx.stringArg("key-id") ?? ctx.args._[2];
@@ -342,28 +369,20 @@ async function runSetup(ctx) {
  * without case. The server lists active installations first, so the first match wins.
  */
 async function resolveSetupRepository(ctx, repoFullName) {
-  const body = await accountRequest(ctx, customerPaths.setupRepos("setup create"));
-  const wanted = repoFullName.toLowerCase();
-  const repos = Array.isArray(body?.repos) ? body.repos : [];
-  const match = repos.find((repo) => typeof repo?.repo_full_name === "string" && repo.repo_full_name.toLowerCase() === wanted);
-  if (match && typeof match.repository_id === "string" && match.repository_id !== ""
+  const client = accountClient(ctx);
+  let body;
+  try {
+    body = await apiRequest({ ...client, ...customerPaths.setupRepos("setup create") });
+  } catch (error) {
+    if (error?.code !== "account_selection_required") throw error;
+    body = null;
+  }
+  const match = findSyncedRepo(body, repoFullName) ?? await waitForSyncedRepo(client, repoFullName, body);
+  if (typeof match.repository_id === "string" && match.repository_id !== ""
     && Number.isInteger(match.installation_id) && match.installation_id > 0) {
     return { repositoryId: match.repository_id, installationId: match.installation_id };
   }
-  if (match) return ctx.fail(`BenchRouter listed ${repoFullName} without a repository ID and installation ID.`, "setup_repo_invalid");
-  const owner = wanted.split("/")[0];
-  const installation = (Array.isArray(body?.installations) ? body.installations : [])
-    .find((item) => typeof item?.owner_login === "string" && item.owner_login.toLowerCase() === owner);
-  const installHint = installation?.install_url
-    ? ` If the BenchRouter GitHub App does not include this repository, add it: ${installation.install_url}`
-    : " If the BenchRouter GitHub App is not installed for this owner, install it from https://benchrouter.com/cli.";
-  return ctx.fail(
-    `Your synced GitHub access does not list ${repoFullName} with push, maintain or admin rights. ` +
-      "Run `benchrouter repos refresh` (or open the BenchRouter setup page once) to refresh GitHub access, then retry." +
-      installHint +
-      " You can also pass --repository-id and --installation-id from `benchrouter repos list`.",
-    "setup_repo_not_found"
-  );
+  return ctx.fail(`BenchRouter listed ${repoFullName} without a repository ID and installation ID.`, "setup_repo_invalid");
 }
 
 function requireRepoFullName(ctx, usageName) {
