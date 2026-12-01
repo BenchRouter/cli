@@ -42,7 +42,7 @@ export const CONTROL_COMMAND_FLAGS = {
   "routes unarchive": ACCOUNT_WRITE,
   "evals list": ACCOUNT,
   "evals overview": ACCOUNT,
-  "evals status": [...ACCOUNT, "pr"],
+  "evals status": [...ACCOUNT, "pr", "all"],
   "evals results": [...ACCOUNT, "pr"],
   "evals model": [...ACCOUNT, "pr"],
   "evals case-output": [...ACCOUNT, "run", "case"],

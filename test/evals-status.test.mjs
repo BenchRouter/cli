@@ -20,7 +20,7 @@ test("evals status prints the hosted-eval status read's summary, next steps and 
   assert.equal(human.stdout, [
     "pinned-smoke/br-b4-smoke · no eval yet",
     "Search: No eval yet: the route serves its current model",
-    "Eval spend: $0.00",
+    "Recorded eval spend: $0.00",
     "Next:",
     "  -  The search starts when the route has an eval: a merged repository eval or an approved hosted eval.",
     "Waiting: no_eval",
@@ -57,7 +57,7 @@ test("evals status says the search is still running while the server polls", asy
   const replay = await startFixtureServer(t, running);
   const human = await runCli(["evals", "status", "pinned-smoke/br-b4-smoke", "--api-url", replay.url, ...token]);
   assert.equal(human.status, 0, human.stderr);
-  assert.deepEqual(human.stdout.split("\n").slice(1, 3), ["Search: Searching: 0 of 4 eligible; still running", "Eval spend: $0.42"]);
+  assert.deepEqual(human.stdout.split("\n").slice(1, 3), ["Search: Searching: 0 of 4 eligible; still running", "Recorded eval spend: $0.42"]);
 });
 
 test("evals status --pr reads the preview context from the route catalog", async (t) => {
@@ -72,6 +72,26 @@ test("evals status --pr reads the preview context from the route catalog", async
     "  2026-10-27 18:17Z  A broad search resumes at the next batch (up to 10 contexts a batch)."
   ]);
   assert.deepEqual(replay.requests.map((request) => request.url), ["/v1/dashboard/routes/validation/request-router/catalog"]);
+});
+
+test("evals status counts models queued for later steps unless --all is passed", async (t) => {
+  const fixture = JSON.parse(await readFile(path.join(testDir, "fixtures/search-status/catalog-pr-queued.json"), "utf8"));
+  const replay = await startFixtureServer(t, fixture);
+  const args = ["evals", "status", fixture.route_key, "--pr", "1", "--api-url", replay.url, ...token];
+  const summary = await runCli(args);
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.ok(summary.stdout.split("\n").includes("6 queued for a later search step"));
+  assert.ok(summary.stdout.includes("minimax/minimax-m2.7"));
+  assert.ok(!summary.stdout.includes("openai/gpt-oss-20b"));
+
+  const all = await runCli([...args, "--all"]);
+  assert.equal(all.status, 0, all.stderr);
+  assert.ok(all.stdout.includes("openai/gpt-oss-20b"));
+  assert.ok(all.stdout.includes("Queued in the search: position 10"));
+  assert.ok(!all.stdout.includes("queued for a later search step"));
+
+  const json = await runCli([...args, "--json"]);
+  assert.deepEqual(JSON.parse(json.stdout).search_status, fixture.view_evidence[0].search_status);
 });
 
 // The setup_failures entry shape is server PR #807's contract (not yet recorded live).

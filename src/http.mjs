@@ -1,4 +1,4 @@
-import { LOGIN_COMMAND, resolveAccountToken, resolveAdminToken } from "./config.mjs";
+import { DEFAULT_API_URL, LOGIN_COMMAND, resolveAccountToken, resolveAdminToken } from "./config.mjs";
 
 export class ApiError extends Error {
   constructor(message, { status, code, body, text, requestId, retryAfter } = {}) {
@@ -14,7 +14,7 @@ export class ApiError extends Error {
 }
 
 export function defaultApiUrl(value) {
-  return String(value || "https://api.benchrouter.com").replace(/\/+$/, "");
+  return String(value || DEFAULT_API_URL).replace(/\/+$/, "");
 }
 
 export function requireAccountCredential(explicitToken) {

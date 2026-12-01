@@ -10,10 +10,12 @@ import {
   unlinkSync,
   writeFileSync
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+export const DEFAULT_API_URL = "https://api.benchrouter.com";
 export const ACCOUNT_CONTROL_TOKEN_PREFIX = "br_ctrl_";
 export const ADMIN_TOKEN_PREFIX = "bradm_";
 const OWNER_FILE_MODE = 0o600;
@@ -37,7 +39,7 @@ function adminTokenPath() {
   return path.join(benchRouterConfigDir(), "admin.json");
 }
 
-export async function saveRepoToken(repoFullName, token) {
+export async function saveRepoToken(repoFullName, token, { apiUrl = DEFAULT_API_URL, pendingInitUntil } = {}) {
   assertRepoToken(token);
   const normalizedRepo = normalizeRepoFullName(repoFullName);
   const target = repoTokenPath(normalizedRepo);
@@ -46,12 +48,14 @@ export async function saveRepoToken(repoFullName, token) {
   writeOwnerJson(target, {
     repo_full_name: normalizedRepo,
     token,
+    api_url: apiUrl,
+    pending_init_until: pendingInitUntil,
     saved_at: new Date().toISOString()
   });
   return target;
 }
 
-export function resolveRepoToken(repoFullName, explicitToken) {
+export function resolveRepoToken(repoFullName, explicitToken, apiUrl = DEFAULT_API_URL) {
   const environmentToken = process.env.BENCHROUTER_SETUP_KEY?.trim();
   const candidate = explicitToken?.trim() || environmentToken;
   if (candidate) {
@@ -67,8 +71,15 @@ export function resolveRepoToken(repoFullName, explicitToken) {
   if (parsed?.repo_full_name !== normalizedRepo) {
     throw new Error(`Stored BenchRouter credentials do not match ${normalizedRepo}.`);
   }
-  assertRepoToken(parsed?.token);
-  return { token: parsed.token, source: "config", path: target };
+  if ((parsed.api_url ?? DEFAULT_API_URL) !== apiUrl) return null;
+  assertRepoToken(parsed.token);
+  const pendingInit = parsed.pending_init_until && !existsSync(setupCompletionPath(target, parsed.token));
+  return {
+    token: parsed.token,
+    source: "config",
+    path: target,
+    ...(pendingInit ? { pendingInitUntil: parsed.pending_init_until } : {})
+  };
 }
 
 export const LOGIN_COMMAND = "npx --yes benchrouter@latest login";
@@ -78,17 +89,37 @@ export const LOGIN_COMMAND = "npx --yes benchrouter@latest login";
  * login (br_ctrl_) serves every repository the person can see, so no setup key is needed after
  * `benchrouter login`. Order: --setup-key, --account-token, BENCHROUTER_SETUP_KEY, then
  * BENCHROUTER_ACCOUNT_TOKEN or the saved login, then a setup key `init --save-token` saved.
+ * For init, an unexpired key saved by setup create takes priority over an implicit login.
  * Runtime keys are never accepted. Returns null when nothing is available.
  */
-export function resolveRepoCredential(repoFullName, { setupKey, accountToken } = {}) {
+export function resolveRepoCredential(repoFullName, { setupKey, accountToken, apiUrl, forInit = false } = {}) {
   if (setupKey?.trim()) return { ...resolveRepoToken(repoFullName, setupKey), kind: "setup" };
   if (accountToken?.trim()) return { ...resolveAccountToken(accountToken), kind: "account" };
   if (process.env.BENCHROUTER_SETUP_KEY?.trim()) return { ...resolveRepoToken(repoFullName), kind: "setup" };
   const account = resolveAccountToken();
-  if (account) return { ...account, kind: "account" };
-  if (!repoFullName) return null;
-  const saved = resolveRepoToken(repoFullName);
+  if (account && !forInit) return { ...account, kind: "account" };
+  let saved;
+  try {
+    saved = repoFullName ? resolveRepoToken(repoFullName, undefined, apiUrl) : null;
+  } catch (error) {
+    if (!account) throw error;
+  }
+  if (account && !(Date.parse(saved?.pendingInitUntil) > Date.now())) return { ...account, kind: "account" };
   return saved ? { ...saved, kind: "setup" } : null;
+}
+
+function setupCompletionPath(tokenPath, token) {
+  const digest = createHash("sha256").update(token).digest("hex");
+  return `${tokenPath}.init-${digest}`;
+}
+
+export function completeRepoSetup(repoFullName, token, apiUrl) {
+  const saved = resolveRepoToken(repoFullName, undefined, apiUrl);
+  if (saved?.token === token && saved.pendingInitUntil) {
+    // Another process can publish a new setup key while init is running.
+    // Mark this key complete without replacing the current credential file.
+    writeOwnerJson(setupCompletionPath(saved.path, token), {});
+  }
 }
 
 /** Owner-only local account control token (br_ctrl_). Never stores runtime keys. */
@@ -177,8 +208,33 @@ export function normalizeRepoFullName(repoFullName) {
   return normalized;
 }
 
+const SETUP_KEY_PREFIX = "br_setup_";
+const SETUP_KEY_SUFFIX_LENGTH = 32;
+const SETUP_KEY_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+
+export function setupKeyPrefix(key) {
+  return key.slice(0, SETUP_KEY_PREFIX.length + Math.max(0, Math.min(4, key.length - SETUP_KEY_PREFIX.length - 8)));
+}
+
+export function redactSetupKeys(text) {
+  if (typeof text !== "string") return undefined;
+  let start = text.indexOf(SETUP_KEY_PREFIX);
+  while (start !== -1) {
+    let end = start + SETUP_KEY_PREFIX.length;
+    while (end < text.length && SETUP_KEY_CHARACTERS.includes(text[end])) end += 1;
+    if (end >= start + SETUP_KEY_PREFIX.length + SETUP_KEY_SUFFIX_LENGTH) {
+      const redacted = setupKeyPrefix(text.slice(start, end)) + "…";
+      text = text.slice(0, start) + redacted + text.slice(end);
+      end = start + redacted.length;
+    }
+    start = text.indexOf(SETUP_KEY_PREFIX, end);
+  }
+  return text;
+}
+
 function assertRepoToken(token) {
-  if (typeof token !== "string" || !token.startsWith("br_setup_")) {
+  if (typeof token !== "string" || !token.startsWith(SETUP_KEY_PREFIX) || token.length === SETUP_KEY_PREFIX.length ||
+      !Array.from(token).every((character) => SETUP_KEY_CHARACTERS.includes(character))) {
     throw new Error("Repo read access requires a br_setup_ token.");
   }
 }

@@ -33,11 +33,12 @@ export async function runFeedback(ctx) {
     return ctx.usage(1, "feedback", "Feedback must fit within 64 KiB. Shorten the message or context.");
   }
 
+  const apiUrl = defaultApiUrl(ctx.stringArg("api-url"));
   let credential;
   try {
     credential = resolveAccountToken(ctx.stringArg("account-token"));
     if (!credential && (repo || ctx.stringArg("setup-key") || process.env.BENCHROUTER_SETUP_KEY?.trim())) {
-      credential = resolveRepoToken(repo, ctx.stringArg("setup-key"));
+      credential = resolveRepoToken(repo, ctx.stringArg("setup-key"), apiUrl);
     }
   } catch {
     return ctx.fail("Feedback requires an account login or a repository setup key. Run benchrouter login or supply --setup-key.", "auth_required");
@@ -45,7 +46,7 @@ export async function runFeedback(ctx) {
   if (!credential) return ctx.fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, or supply a repository setup key with --setup-key.`, "auth_required");
   try {
     const result = await apiRequest({
-      apiUrl: defaultApiUrl(ctx.stringArg("api-url")), token: credential.token,
+      apiUrl, token: credential.token,
       method: "POST", path: "/v1/feedback", label: "feedback", body, retry503: true
     });
     // Only a feedback receipt counts as sent.

@@ -1,0 +1,152 @@
+{
+  "route_key": "example/chat",
+  "view_evidence": [
+    {
+      "id": "pr-1",
+      "label": "PR #1 preview",
+      "search_status": {
+        "state": "searching",
+        "eligible": {
+          "count": 0,
+          "target": 4
+        },
+        "waiting": null,
+        "result_set": {
+          "id": "erset_8f788925a11346a6aa12bcf830bd774f",
+          "decided_result_set_id": null,
+          "stop_reason": null,
+          "held_models": 0,
+          "reused_models": 0,
+          "measured_models": 0,
+          "executable_replay": null
+        },
+        "models": [
+          {
+            "model": "minimax/minimax-m2.7",
+            "roles": [
+              "baseline",
+              "serving",
+              "preview_leader"
+            ],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "queued",
+            "reason": null,
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          },
+          {
+            "model": "lab/ahead-5",
+            "roles": [],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "not_comparable",
+            "reason": "Queued in the search: position 5; the search tests 4 new models per step.",
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          },
+          {
+            "model": "lab/ahead-6",
+            "roles": [],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "not_comparable",
+            "reason": "Queued in the search: position 6; the search tests 4 new models per step.",
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          },
+          {
+            "model": "lab/ahead-7",
+            "roles": [],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "not_comparable",
+            "reason": "Queued in the search: position 7; the search tests 4 new models per step.",
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          },
+          {
+            "model": "lab/ahead-8",
+            "roles": [],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "not_comparable",
+            "reason": "Queued in the search: position 8; the search tests 4 new models per step.",
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          },
+          {
+            "model": "lab/ahead-9",
+            "roles": [],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "not_comparable",
+            "reason": "Queued in the search: position 9; the search tests 4 new models per step.",
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          },
+          {
+            "model": "openai/gpt-oss-20b",
+            "roles": [],
+            "score": null,
+            "pass_rate": null,
+            "cost_usd": null,
+            "p95_ms": null,
+            "verdict": "not_comparable",
+            "reason": "Queued in the search: position 10; the search tests 4 new models per step.",
+            "reused": false,
+            "eligible_rank": null,
+            "comparison_only": false,
+            "breaker_open_until": null,
+            "artifacts_url": null,
+            "executable_replay": null
+          }
+        ],
+        "next": [
+          {
+            "action": "search_continues",
+            "at": null,
+            "text": "The search continues tranche by tranche until it reaches the target or runs out of challengers."
+          }
+        ],
+        "summary": "Searching: 0 of 4 eligible, 1 queued"
+      }
+    }
+  ]
+}

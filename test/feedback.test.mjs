@@ -46,7 +46,7 @@ for (const source of ["argument", "environment", "saved"]) test(`feedback accept
   if (source === "saved") {
     const dir = path.join(root, "config/repositories");
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, `${Buffer.from("example/app").toString("base64url")}.json`), JSON.stringify({ repo_full_name: "example/app", token: setup }), { mode: 0o600 });
+    await writeFile(path.join(dir, `${Buffer.from("example/app").toString("base64url")}.json`), JSON.stringify({ repo_full_name: "example/app", token: setup, api_url: server.url }), { mode: 0o600 });
   }
   const result = await run(root, ["feedback", "A question", "--repo", "example/app", "--json", "--api-url", server.url, ...(source === "argument" ? ["--setup-key", setup] : [])], source === "environment" ? { BENCHROUTER_SETUP_KEY: setup } : {});
   assert.equal(result.status, 0, result.stderr);

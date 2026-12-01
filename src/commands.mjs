@@ -1,6 +1,6 @@
 import { controlFlagsEntry, unknownControlFlags } from "./control-flags.mjs";
 import { readFile } from "node:fs/promises";
-import { normalizeRepoFullName, saveAccountToken, saveAdminToken } from "./config.mjs";
+import { DEFAULT_API_URL, normalizeRepoFullName, saveAccountToken, saveAdminToken, saveRepoToken, setupKeyPrefix } from "./config.mjs";
 import { adminPaths, adminKeysMintBrowserSessionRequired, customerPaths, publicPaths } from "./control-api.mjs";
 import {
   accountClient,
@@ -12,6 +12,7 @@ import {
   emit,
   publicRequest,
   requireMutationConfirmation,
+  shellQuote,
   subcommand,
   unknown
 } from "./control-helpers.mjs";
@@ -297,6 +298,20 @@ async function runRepos(ctx) {
   return emit(ctx, body, () => render.renderReposList(body));
 }
 
+function setupInstructions(text, key, apiUrl) {
+  if (typeof text !== "string") return undefined;
+  // The API's setupInitCommand renders the key on a dedicated continuation line.
+  const keyFlag = `--setup-key ${key}`;
+  const keyLine = keyFlag + " \\";
+  const replacement = apiUrl === DEFAULT_API_URL ? [] : [`  --api-url ${shellQuote(apiUrl)} \\`];
+  const lines = text.split("\n").flatMap((line) => line.trim() === keyLine ? replacement : [line]);
+  return redactIssuedSetupKey(lines.join("\n"), key);
+}
+
+function redactIssuedSetupKey(text, key) {
+  return typeof text === "string" ? text.replaceAll(key, setupKeyPrefix(key) + "…") : undefined;
+}
+
 async function runSetup(ctx) {
   const sub = subcommand(ctx);
   if (!sub) {
@@ -336,7 +351,32 @@ async function runSetup(ctx) {
       ctx,
       customerPaths.setupSessionCreate({ repositoryId, repoFullName, installationId, intent })
     );
-    return emit(ctx, body, () => render.renderSetupSessionCreate(body));
+    const { setup_session: session, setup_code: key } = body;
+    const { apiUrl } = accountClient(ctx);
+    if (!Number.isFinite(Date.parse(session?.setup_expires_at))) {
+      ctx.fail("BenchRouter returned a setup session without a valid expiry.");
+    }
+    try {
+      await saveRepoToken(repoFullName, key, { apiUrl, pendingInitUntil: session.setup_expires_at });
+    } catch (error) {
+      const detail = error instanceof Error ? `: ${error.message}` : "";
+      ctx.fail(`Could not save the setup key in private local config${detail}. Resolve the error and rerun setup create.`);
+    }
+    const payload = {
+      ok: true,
+      setup_session: {
+        id: redactIssuedSetupKey(session.id, key),
+        repo_full_name: repoFullName,
+        installation_id: installationId,
+        status: redactIssuedSetupKey(session.status, key),
+        setup_expires_at: session.setup_expires_at,
+        read_expires_at: redactIssuedSetupKey(session.read_expires_at, key)
+      },
+      setup_key_prefix: setupKeyPrefix(key),
+      command: setupInstructions(body.command, key, apiUrl),
+      prompt: setupInstructions(body.prompt, key, apiUrl)
+    };
+    return emit(ctx, payload, () => render.renderSetupSessionCreate(payload));
   }
   if (sub === "session") {
     if (ctx.args._[2] !== "show") return unknown(ctx, "setup session", ctx.args._[2]);
@@ -579,7 +619,7 @@ async function runEvals(ctx) {
         spend_usd: body.spend_usd,
         polling: body.polling
       };
-      return emit(ctx, payload, () => render.renderEvalsStatus(payload));
+      return emit(ctx, payload, () => render.renderEvalsStatus(payload, { all: ctx.args.all === true }));
     }
     // A PR preview context is only on the route catalog read.
     const body = await accountRequest(ctx, customerPaths.routeCatalog(routeKey, "evals status"));
@@ -599,7 +639,7 @@ async function runEvals(ctx) {
     if (!view) ctx.fail(`No open PR #${prNumber} preview evidence on ${routeKey}.`, "view_not_found");
     if (!view.search_status) ctx.fail(`The server returned no search status for ${routeKey} (${viewId}).`, "search_status_missing");
     const payload = { ok: true, route_key: body.route_key, view_id: view.id, label: view.label, search_status: view.search_status };
-    return emit(ctx, payload, () => render.renderEvalsStatus(payload));
+    return emit(ctx, payload, () => render.renderEvalsStatus(payload, { all: ctx.args.all === true }));
   }
   if (sub === "run") {
     const routeKey = ctx.args._[2];

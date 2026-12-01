@@ -136,3 +136,10 @@ export function subcommand(ctx) {
 export function unknown(ctx, root, sub) {
   ctx.usage(1, root, `Unknown command: ${root}${sub ? ` ${sub}` : ""}`.trimEnd());
 }
+
+// Quote a value for use as one word in a POSIX shell.
+export function shellQuote(value) {
+  const plain = new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@%+=:,./_-");
+  const text = String(value);
+  return text !== "" && [...text].every((char) => plain.has(char)) ? text : `'${text.split("'").join("'\\''")}'`;
+}

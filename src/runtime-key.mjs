@@ -29,7 +29,10 @@ export function runtimeKeyInstructions(prefix, outputDir, apiKeyEnv) {
     `  gh secret set ${name} < ${source}`,
     `  vercel env add ${name} production --sensitive < ${source}`,
     `  { printf '%s=' ${name}; cat ${source}; printf '\\n'; } | fly secrets import`,
-    "After the secret is saved, delete the file:",
+    "For local testing, run from the app root. Make sure Git ignores .env and remove any existing line for this variable before adding it:",
+    `  (git check-ignore -q -- .env && [ ! -L .env ] || { printf '%s\\n' 'Use a Git-ignored .env file in the app root.' >&2; exit 1; }; umask 077; { [ ! -e .env ] || { [ -f .env ] && chmod 600 .env; }; } && { printf '\\n%s=' ${name} && cat && printf '\\n'; } < ${source} >> .env)`,
+    "Load .env when you start the app for local testing.",
+    "After saving the key where you need it, delete the temporary file:",
     `  rm -- ${source}`
   ].join("\n") + "\n";
 }

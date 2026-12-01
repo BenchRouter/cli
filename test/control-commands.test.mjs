@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { chmodSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -521,24 +521,6 @@ test("provider and token secrets never reach confirmations or errors", async () 
   const badAccount = await runCli(["keys", "list", "--account-token", "br_live_secret_runtime_key"]);
   assert.equal(badAccount.status, 1);
   assert.doesNotMatch(badAccount.stderr, /br_live_secret_runtime_key/);
-});
-
-test("one-time setup and upgrade secrets are never written to the config dir", async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-cli-onetime-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
-
-  // Both commands fail at the network boundary here; what matters is that
-  // neither has a save path that could persist the returned secret.
-  const commandsSource = await readFile(path.resolve(testDir, "../src/commands.mjs"), "utf8");
-  const setupSection = commandsSource.slice(
-    commandsSource.indexOf("async function runSetup"),
-    commandsSource.indexOf("function requireRepoFullName")
-  );
-  assert.ok(setupSection.length > 0);
-  assert.doesNotMatch(setupSection, /saveAccountToken|saveAdminToken|saveRepoToken|writeFile/);
-
-  const before = await readdir(root).catch(() => []);
-  assert.deepEqual(before, []);
 });
 
 test("nested help answers every level without a token or a request", async () => {

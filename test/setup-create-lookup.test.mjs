@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -24,20 +26,27 @@ const recordedRepos = await readFile(new URL("./fixtures/setup-packet/repos.json
 const recordedPacketError = await readFile(new URL("./fixtures/setup-packet/provider-identity-review-required.json", import.meta.url), "utf8");
 const installUrl = "https://github.com/apps/benchrouter/installations/new";
 
-const createBody = {
-  ok: true,
-  setup_session: { id: "setup_1", repo_full_name: "example/app", installation_id: 77, status: "code_issued" },
-  setup_code: "br_setup_x",
-  command: "npx --yes benchrouter@latest init --setup-key br_setup_x --repo example/app"
-};
+const createBody = JSON.parse(await readFile(new URL("./fixtures/setup-packet/setup-session-create.json", import.meta.url), "utf8"));
+const setupCode = createBody.setup_code;
 
-async function server(t, { repos = JSON.stringify(reposBody), refreshed = repos } = {}) {
+async function isolatedConfig(t) {
+  const config = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-config-"));
+  t.after(() => rm(config, { recursive: true, force: true }));
+  return config;
+}
+
+function assertNoKey(result, key = setupCode) {
+  assert.equal(result.stdout.includes(key), false, "stdout contains the setup key");
+  assert.equal(result.stderr.includes(key), false, "stderr contains the setup key");
+}
+
+async function server(t, { repos = JSON.stringify(reposBody), refreshed = repos, session = createBody } = {}) {
   const requests = [];
   let refreshedOnce = false;
   const listener = createServer(async (request, response) => {
     let raw = "";
     for await (const chunk of request) raw += chunk;
-    requests.push({ method: request.method, url: request.url, body: raw ? JSON.parse(raw) : null });
+    requests.push({ method: request.method, url: request.url, body: raw ? JSON.parse(raw) : null, authorization: request.headers.authorization });
     if (request.url === "/v1/control/setup-packet") {
       response.writeHead(409, { "content-type": "application/json" });
       response.end(recordedPacketError);
@@ -48,16 +57,23 @@ async function server(t, { repos = JSON.stringify(reposBody), refreshed = repos 
       refreshedOnce = true;
       response.end('{"ok":true}');
     } else if (request.url === "/v1/setup/repos") response.end(refreshedOnce ? refreshed : repos);
-    else response.end(JSON.stringify(createBody));
+    else response.end(JSON.stringify({
+      ...session,
+      setup_session: { ...session.setup_session, setup_expires_at: new Date(Date.now() + 60_000).toISOString() }
+    }));
   });
   await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => listener.close(resolve)));
   return { url: `http://127.0.0.1:${listener.address().port}`, requests };
 }
 
-function runCli(args) {
+async function runCli(t, args, config) {
+  config ??= await isolatedConfig(t);
+  const env = { ...process.env, npm_config_registry: "http://127.0.0.1:9", BENCHROUTER_CONFIG_DIR: config };
+  delete env.BENCHROUTER_SETUP_KEY;
+  delete env.BENCHROUTER_ACCOUNT_TOKEN;
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [cli, ...args], { env: { ...process.env, npm_config_registry: "http://127.0.0.1:9" } });
+    const child = spawn(process.execPath, [cli, ...args], { cwd: config, env });
     let stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk) => { stdout += chunk; });
@@ -68,10 +84,17 @@ function runCli(args) {
 
 test("setup create looks up both ids from --repo, ignoring case and taking the first (active) row", { timeout: 4900 }, async (t) => {
   const api = await server(t);
-  const result = await runCli(["setup", "create", "--repo", "example/app", "--intent", "new_route", "--yes", "--json",
+  const result = await runCli(t, ["setup", "create", "--repo", "example/app", "--intent", "new_route", "--yes", "--json",
     "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), createBody);
+  assertNoKey(result);
+  const output = JSON.parse(result.stdout);
+  assert.equal(output.setup_session.repo_full_name, "example/app");
+  assert.ok(setupCode.startsWith(output.setup_key_prefix) && output.setup_key_prefix.length < setupCode.length);
+  assert.ok(!output.command.includes("--setup-key"));
+  assert.ok(output.command.includes(`--api-url ${api.url}`));
+  assert.ok(!output.prompt.includes("--setup-key"));
+  assert.ok(output.prompt.includes(`--api-url ${api.url}`));
   assert.doesNotMatch(result.stdout + result.stderr, /@benchrouter\/cli/);
   assert.deepEqual(api.requests.map((request) => `${request.method} ${request.url}`), ["GET /v1/setup/repos", "POST /v1/setup/sessions"]);
   assert.deepEqual(api.requests[1].body, { repository_id: "901", repo_full_name: "example/app", installation_id: 77, intent: "new_route" });
@@ -81,9 +104,11 @@ test("setup create waits for the repository before creating a session", { timeou
   const initial = JSON.parse(recordedRepos);
   initial.repos = initial.repos.filter((repo) => repo.repo_full_name !== "example/exampleapp");
   const api = await server(t, { repos: JSON.stringify(initial), refreshed: recordedRepos });
-  const result = await runCli(["setup", "create", "--repo", "example/exampleapp", "--yes",
+  const result = await runCli(t, ["setup", "create", "--repo", "example/exampleapp", "--yes",
     "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
   assert.equal(result.status, 0, result.stderr);
+  assertNoKey(result);
+  assert.ok(result.stdout.includes("saved in private local config"));
   assert.ok(result.stderr.includes(`${installUrl}?suggested_target_id=example`));
   assert.ok(result.stderr.includes("Waiting for GitHub access to example/exampleapp"));
   assert.deepEqual(api.requests.map((request) => request.url), [
@@ -94,7 +119,7 @@ test("setup create waits for the repository before creating a session", { timeou
 test("init prints the public installer and waits before requesting a packet", { timeout: 12000 }, async (t) => {
   const empty = { ...JSON.parse(recordedRepos), repos: [], installations: [] };
   const api = await server(t, { repos: JSON.stringify(empty), refreshed: recordedRepos });
-  const result = await runCli(["init", "--repo", "example/exampleapp", "--route", "app/chat", "--name", "Chat",
+  const result = await runCli(t, ["init", "--repo", "example/exampleapp", "--route", "app/chat", "--name", "Chat",
     "--incumbent-model", "openai/gpt-4o-mini", "--dry-run",
     "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
   assert.equal(result.status, 1);
@@ -109,10 +134,42 @@ test("init prints the public installer and waits before requesting a packet", { 
 
 test("setup create with both ids skips the lookup", { timeout: 4900 }, async (t) => {
   const api = await server(t);
-  const result = await runCli(["setup", "create", "--repo", "example/app", "--repository-id", "5", "--installation-id", "6", "--yes", "--json",
+  const result = await runCli(t, ["setup", "create", "--repo", "example/app", "--repository-id", "5", "--installation-id", "6", "--yes", "--json",
     "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), createBody);
+  assertNoKey(result);
+  assert.equal(JSON.parse(result.stdout).setup_session.installation_id, 6);
   assert.deepEqual(api.requests.map((request) => request.url), ["/v1/setup/sessions"]);
   assert.deepEqual(api.requests[0].body, { repository_id: "5", repo_full_name: "example/app", installation_id: 6, intent: "initial" });
+});
+
+test("init uses the setup create key for that repository with a login present and honors an explicit key", async (t) => {
+  const config = await isolatedConfig(t);
+  const account = "br_ctrl_recorded_fixture";
+  await writeFile(path.join(config, "account.json"), JSON.stringify({ token: account }), { mode: 0o600 });
+  const api = await server(t, { repos: recordedRepos });
+  const repo = "example/exampleapp";
+  const create = await runCli(t, ["setup", "create", "--repo", repo, "--yes", "--json", "--api-url", api.url], config);
+  assert.equal(create.status, 0, create.stderr);
+  assertNoKey(create);
+
+  const stored = path.join(config, "repositories", Buffer.from(repo).toString("base64url") + ".json");
+  assert.equal(JSON.parse(await readFile(stored, "utf8")).token, setupCode);
+  if (process.platform !== "win32") assert.equal((await stat(stored)).mode & 0o777, 0o600);
+
+  const init = ["init", "--route", "app/chat", "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini", "--dry-run", "--api-url", api.url];
+  const automatic = await runCli(t, [...init, "--repo", repo], config);
+  assertNoKey(automatic);
+  assert.ok(automatic.stderr.includes("provider_identity_review_required"));
+  assert.equal(api.requests.at(-1).authorization, `Bearer ${setupCode}`);
+  await runCli(t, [...init, "--repo", repo, "--setup-key", "br_setup_explicit_fixture"], config);
+  assert.equal(api.requests.at(-1).authorization, "Bearer br_setup_explicit_fixture");
+
+  await rm(path.join(config, "account.json"));
+  const differentApi = await server(t, { repos: recordedRepos });
+  const wrongApi = await runCli(t, [...init.slice(0, -2), "--api-url", differentApi.url, "--repo", repo], config);
+  assert.ok(wrongApi.stderr.includes("Not signed in"));
+  assert.deepEqual(differentApi.requests, []);
+  const unauthenticated = await runCli(t, [...init, "--repo", "example/another"], config);
+  assert.ok(unauthenticated.stderr.includes("Not signed in"));
 });

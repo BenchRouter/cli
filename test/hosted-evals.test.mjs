@@ -58,7 +58,7 @@ test("evals overview and results print the hosted-eval reads (MCP-001, EVAL-016)
   assert.equal(human.stdout, [
     "timeywimey/voice-places · your eval, version 6ebfa4f47deae9c97cc02efb947875ee33875d50",
     "Search: Done: 5 of 4 eligible",
-    "Eval spend: $0.71",
+    "Recorded eval spend: $0.71",
     "Next:",
     "  2026-10-28 18:17Z  Background coverage checks one more challenger at the next batch.",
     "Serving: deepseek/deepseek-v4-flash; incumbent anthropic/claude-haiku-4.5",
