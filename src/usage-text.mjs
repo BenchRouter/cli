@@ -404,15 +404,14 @@ ${ACCOUNT_FLAGS}`,
   "setup create": `Usage:
   benchrouter setup create [--repo owner/repo] [--intent initial|new_route]
 
-Calls POST /v1/setup/sessions and prints the one-time setup code plus the
-server-authored init command. The code is never written to disk; pass it to
-\`benchrouter init --setup-key\`. The repository ID and GitHub App installation
-ID come from your synced GitHub access (\`benchrouter repos list\`). When the
+Saves the setup key in private local config for this repository and prints its
+prefix and an init command. Run init from the repository root. The CLI gets the
+repository and installation IDs from your synced GitHub access (\`benchrouter repos list\`). When the
 repository is missing, open the printed installer. The CLI checks every 5
 seconds for up to 10 minutes and continues when access appears.
 
 To add a route to a repository that already has BenchRouter, use
---intent new_route, then rerun init with the new key and the new route's
+--intent new_route, then rerun init with the new route's
 --route, --name and --incumbent-model. init keeps the existing routes. After
 \`benchrouter login\`, init needs no setup key.
 
@@ -591,7 +590,7 @@ Options:
 ${ACCOUNT_FLAGS}`,
   evals: `Usage:
   benchrouter evals list <route-key>
-  benchrouter evals status <route-key> [--pr <number>]
+  benchrouter evals status <route-key> [--pr <number>] [--all]
   benchrouter evals results <route-key> [--pr <number>]
   benchrouter evals model <route-key> <model-id> [--pr <number>]
   benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
@@ -628,16 +627,19 @@ ${ACCOUNT_FLAGS}`,
 Options:
 ${ACCOUNT_FLAGS}`,
   "evals status": `Usage:
-  benchrouter evals status <route-key> [--pr <number>]
+  benchrouter evals status <route-key> [--pr <number>] [--all]
 
 Says whether the eval search of the route's production context (or of an open PR's
 preview with --pr) is searching, done, waiting or owed a broad search, what happens
 next and when, and each model's score, cost, p95 latency and verdict. For production
 it also gives the route's eval spend and says "still running" while the search runs.
-With --json, search_status.state and search_status.waiting.reason give the reason.
+By default, models queued for a later search step appear as a count. With --all,
+show their rows too.
+JSON includes all model rows and the server state and waiting reason.
 
 Options:
   --pr <number>
+  --all
 ${ACCOUNT_FLAGS}`,
   "evals results": `Usage:
   benchrouter evals results <route-key> [--pr <number>]

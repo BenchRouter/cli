@@ -107,13 +107,13 @@ for (const source of ["argument", "environment", "saved"]) {
     const token = "br_setup_manifest";
     const env = source === "environment" ? { BENCHROUTER_SETUP_KEY: token } : {};
     const flags = source === "argument" ? ["--setup-key", token] : [];
+    const proxy = await startFixtureProxy(t, { status: 200, body: acceptedManifest });
     if (source === "saved") {
       const configDir = path.join(root, ".test-config", "repositories");
       await mkdir(configDir, { recursive: true });
       await writeFile(path.join(configDir, `${Buffer.from("example/app").toString("base64url")}.json`),
-        JSON.stringify({ repo_full_name: "example/app", token }), { mode: 0o600 });
+        JSON.stringify({ repo_full_name: "example/app", token, api_url: proxy.url }), { mode: 0o600 });
     }
-    const proxy = await startFixtureProxy(t, { status: 200, body: acceptedManifest });
     const result = await runManifestDoctor(root, proxy.url, env, flags);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(proxy.requests.length, 1);
@@ -803,6 +803,16 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
   assert.ok(result.stdout.includes("gh secret set OPENAI_API_KEY < .benchrouter/runtime-key"));
   assert.ok(result.stdout.includes("vercel env add OPENAI_API_KEY production --sensitive < .benchrouter/runtime-key"));
   assert.ok(result.stdout.includes("fly secrets import"));
+  const localKeyCommand = result.stdout.split("\n").find((line) => line.startsWith("  (git check-ignore -q -- .env"));
+  assert.ok(localKeyCommand?.includes("OPENAI_API_KEY"));
+  assert.notEqual(spawnSync("sh", ["-c", localKeyCommand], { cwd: root }).status, 0);
+  assert.equal(existsSync(path.join(root, ".env")), false);
+  await writeFile(path.join(root, ".gitignore"), "/.env\n");
+  const localEnv = path.join(root, ".env");
+  await writeFile(localEnv, "PORT=3000", { mode: 0o644 });
+  assert.equal(spawnSync("sh", ["-c", localKeyCommand], { cwd: root }).status, 0);
+  assert.equal(await readFile(localEnv, "utf8"), "PORT=3000\nOPENAI_API_KEY=br_live_runtime_fixture_for_cli_tests\n");
+  if (process.platform !== "win32") assert.equal((await stat(localEnv)).mode & 0o777, 0o600);
   assert.ok(result.stdout.includes("rm -- .benchrouter/runtime-key"));
   assert.doesNotMatch(result.stdout, /BENCHROUTER_EVAL_API_KEY/);
   assert.match(result.stdout, /Tell your coding agent: read \.benchrouter\/SETUP_README\.md/);

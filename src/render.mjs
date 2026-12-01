@@ -293,10 +293,7 @@ function formatReportedBoolean(value) {
   return "unknown";
 }
 
-/**
- * POST /v1/setup/sessions returns { ok, setup_session, setup_code, command, prompt }.
- * setup_code is a one-time secret: printed once here and never written to disk.
- */
+/** Render the locally saved setup session using only the public key prefix. */
 export function renderSetupSessionCreate(body) {
   const session = body.setup_session ?? {};
   printLines([
@@ -306,13 +303,9 @@ export function renderSetupSessionCreate(body) {
     ...(session.setup_expires_at ? [`Setup code expires: ${session.setup_expires_at}`] : []),
     ...(session.read_expires_at ? [`Read access expires: ${session.read_expires_at}`] : [])
   ]);
-  if (body.setup_code) {
-    process.stdout.write("\nBenchRouter issued a setup code. It is shown once:\n");
-    process.stdout.write(`- Setup code: ${body.setup_code}\n`);
-    process.stdout.write("The CLI does not save it. If it is lost, create another setup session.\n");
-  }
+  process.stdout.write(`\nSetup key ${body.setup_key_prefix}… saved in private local config for this repository. Init will use it automatically.\n`);
   if (body.command) {
-    process.stdout.write("\nServer-authored command:\n");
+    process.stdout.write("\nRun from the repository root after filling in the placeholders:\n");
     process.stdout.write(`${body.command}\n`);
   }
   if (body.prompt) {
@@ -411,7 +404,11 @@ function searchLines(payload) {
   const status = payload.search_status;
   if (!status) return ["Search: none (archived route)"];
   const out = [`Search: ${status.summary}${payload.polling ? "; still running" : ""}`];
-  if (payload.spend_usd !== undefined) out.push(`Eval spend: $${formatUsd(payload.spend_usd)}`);
+  if (payload.spend_usd !== undefined) {
+    const usd = payload.spend_usd;
+    const label = usd === null ? "billing history unavailable" : usd > 0 && usd < 0.01 ? "<$0.01" : `$${formatUsd(usd)}`;
+    out.push(`Recorded eval spend: ${label}`);
+  }
   const next = Array.isArray(status.next) ? status.next : [];
   if (next.length > 0) {
     out.push("Next:");
@@ -421,7 +418,7 @@ function searchLines(payload) {
 }
 
 /** EVAL-011 / ROUTE-005: `benchrouter evals status`. */
-export function renderEvalsStatus(payload) {
+export function renderEvalsStatus(payload, { all = false } = {}) {
   const status = payload.search_status;
   const out = [`${payload.route_key} · ${payload.label}`, ...searchLines(payload)];
   if (status.waiting) {
@@ -431,7 +428,11 @@ export function renderEvalsStatus(payload) {
   const decided = set.decided_result_set_id && set.decided_result_set_id !== set.id ? `; latest decided ${set.decided_result_set_id}` : "";
   const stop = set.stop_reason ? `; search stopped: ${set.stop_reason}${set.held_models > 0 ? ` (${set.held_models} held)` : ""}` : "";
   out.push(`Result set: ${set.id ?? "none"}${decided}${stop}; ${set.measured_models ?? 0} measured, ${set.reused_models ?? 0} reused`);
-  const models = Array.isArray(status.models) ? status.models : [];
+  const rows = Array.isArray(status.models) ? status.models : [];
+  const models = all ? rows : rows.filter((model) =>
+    !(model.verdict === "not_comparable" && typeof model.reason === "string" && model.reason.startsWith("Queued in the search:")));
+  const queued = rows.length - models.length;
+  if (queued > 0) out.push(`${queued} queued for a later search step`);
   if (models.length > 0) {
     out.push("Models:");
     const width = Math.max(...models.map((model) => model.model.length));

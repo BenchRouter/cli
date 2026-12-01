@@ -4,9 +4,9 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import * as readline from "node:readline/promises";
 import { isMap, isSeq } from "yaml";
-import { LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
-import { apiRequest, ApiError, responseError } from "./http.mjs";
-import { findSyncedRepo, isRepoAccessStale, refreshRepoAccess, refreshFailureLine, waitForSyncedRepo } from "./control-helpers.mjs";
+import { completeRepoSetup, redactSetupKeys, LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
+import { apiRequest, ApiError, defaultApiUrl, responseError } from "./http.mjs";
+import { findSyncedRepo, isRepoAccessStale, refreshRepoAccess, refreshFailureLine, shellQuote, waitForSyncedRepo } from "./control-helpers.mjs";
 import { isControlPlaneCommand, runControlCommand } from "./commands.mjs";
 import { controlUsageText, internalControlUsageLines, topLevelControlUsageLines } from "./usage-text.mjs";
 import { CliUsageError, runRepoRead } from "./repo-read.mjs";
@@ -29,7 +29,7 @@ process.stdout.on("error", (error) => {
 const OPTION_NAMES = Symbol("option names");
 // Flags that every command reads only as on or off.
 const BOOLEAN_FLAGS = new Set(["help", "json", "yes", "dry-run", "force", "overwrite-user-edits", "save-token",
-  "live-chat-completions", "skip-github-workflow", "check-default-branch", "full", "stdout"]);
+  "live-chat-completions", "skip-github-workflow", "check-default-branch", "full", "stdout", "all"]);
 const args = parseArgs(process.argv.slice(2));
 const command = args._[0] ?? "help";
 const EXECUTABLE_EVAL_PACK_FIELDS = new Set([
@@ -176,7 +176,7 @@ async function init() {
     usage(0, "init");
   }
 
-  const apiUrl = stringArg("api-url", "https://api.benchrouter.com").replace(/\/+$/, "");
+  const apiUrl = defaultApiUrl(stringArg("api-url"));
   const repoFullName = stringArg("repo") ?? detectGitHubRepo();
   // --route / --name / --incumbent-model may be repeated to scaffold multiple
   // routes in one init. They are paired positionally: the Nth --route goes
@@ -209,12 +209,15 @@ async function init() {
   // setup page still works and wins when passed.
   let credential;
   try {
-    credential = resolveRepoCredential(repoFullName, { setupKey: stringArg("setup-key"), accountToken: stringArg("account-token") });
+    credential = resolveRepoCredential(repoFullName, { setupKey: stringArg("setup-key"), accountToken: stringArg("account-token"), apiUrl, forInit: true });
   } catch (error) {
     fail(error instanceof Error ? error.message : "Could not read BenchRouter credentials.");
   }
   if (!credential) {
     fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, then rerun init. (A setup key from the BenchRouter setup page also works: --setup-key or BENCHROUTER_SETUP_KEY.)`);
+  }
+  if (credential.pendingInitUntil && Date.parse(credential.pendingInitUntil) <= Date.now()) {
+    fail("The saved setup key expired. Run setup create for this repository, then rerun init.", "setup_scope_expired");
   }
   if (credential.kind === "account" && !repoFullName) {
     usage(1, "init", "Missing --repo and unable to detect one from git remote. Your login covers several repositories, so name one.");
@@ -409,11 +412,19 @@ async function init() {
       : "https://benchrouter.com/keys";
     process.stdout.write(`Runtime key already issued. Reuse the stored product key at activation. If it is lost, create a replacement at ${rotateUrl} or use benchrouter login followed by benchrouter keys create --product-id <product-id>. Do not restart setup to recover a key.\n`);
   }
-  await maybeSaveRepoReadToken(credential.token, targetRepo);
+  if (credential.source === "config" && credential.kind === "setup") {
+    try {
+      completeRepoSetup(targetRepo, credential.token, apiUrl);
+    } catch {
+      process.stderr.write("Init finished. The saved setup key remains selected until it expires. Use --account-token to select your login.\n");
+    }
+  } else {
+    await maybeSaveRepoReadToken(credential.token, targetRepo, apiUrl);
+  }
   printInitNextSteps();
 
   process.stdout.write("\nSuggested PR body:\n");
-  process.stdout.write(prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel }));
+  process.stdout.write(prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel, packetPaths }));
 }
 
 // Validate the manifest init plans to write with the same rules doctor uses.
@@ -787,7 +798,7 @@ async function confirmPlan(plan, question) {
   return confirmPrompt(question);
 }
 
-async function maybeSaveRepoReadToken(token, repoFullName) {
+async function maybeSaveRepoReadToken(token, repoFullName, apiUrl) {
   if (!token?.startsWith("br_setup_") || !repoFullName) {
     return;
   }
@@ -802,7 +813,7 @@ async function maybeSaveRepoReadToken(token, repoFullName) {
     return;
   }
   try {
-    const target = await saveRepoToken(repoFullName, token);
+    const target = await saveRepoToken(repoFullName, token, { apiUrl });
     process.stdout.write(`Saved repo-scoped read access in ${target}.\n`);
   } catch (error) {
     fail(error instanceof Error ? error.message : "Could not save repo read access.");
@@ -899,7 +910,7 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
         const repo = shellQuote(repoFullName);
         fail(`repo_not_found: ${repoFullName} has no BenchRouter group yet, and a login cannot create one. Create a setup key for the first route:\n` +
           `  npx --yes benchrouter@latest setup create --repo ${repo} --yes\n` +
-          `Then rerun this init command with --setup-key <the printed key>. Later routes need only your login.`, errorCode);
+          `Then rerun this init command. The CLI uses the saved key. Later routes need only your login.`, errorCode);
       }
     }
     if (errorCode === "setup_code_expired" || errorCode === "setup_scope_expired") {
@@ -950,9 +961,10 @@ async function readCommand(kind) {
   if (kind === "explain" && !modelId) {
     usage(1, kind, "Missing model id.");
   }
+  const apiUrl = defaultApiUrl(stringArg("api-url"));
   let credential;
   try {
-    credential = resolveRepoCredential(repoFullName, { setupKey: stringArg("setup-key"), accountToken: stringArg("account-token") });
+    credential = resolveRepoCredential(repoFullName, { setupKey: stringArg("setup-key"), accountToken: stringArg("account-token"), apiUrl });
   } catch (error) {
     fail(error instanceof Error ? error.message : "Could not read BenchRouter credentials.");
   }
@@ -965,7 +977,7 @@ async function readCommand(kind) {
       routeKey,
       modelId,
       route: stringArg("route"),
-      apiUrl: stringArg("api-url", "https://api.benchrouter.com").replace(/\/+$/, ""),
+      apiUrl,
       repoFullName,
       token: credential.token,
       credentialKind: credential.kind,
@@ -1289,7 +1301,7 @@ async function checkManifestForDoctor({ root, apiUrl, repoFullName, selectedRout
   try {
     credential = resolveAccountToken(stringArg("account-token"))
       || (repoFullName || stringArg("setup-key") || process.env.BENCHROUTER_SETUP_KEY?.trim()
-        ? resolveRepoToken(repoFullName, stringArg("setup-key")) : null);
+        ? resolveRepoToken(repoFullName, stringArg("setup-key"), apiUrl) : null);
   } catch {
     failures.push("manifest check: could not read a valid credential; run benchrouter login or use the repo's setup key");
     return;
@@ -1553,15 +1565,6 @@ Exact provider reference: ${routeSpec.provider_ref ?? "not supplied"}${reason}${
 Nothing was changed. Do not substitute a model or remove provider metadata. Next steps:
 ${steps.map((step, index) => `${index + 1}. ${step}`).join("\n")}
 After the review, rerun the same init command unchanged.`;
-}
-
-// A value a person can paste into a POSIX shell as one word: plain catalog-ID characters stay as
-// they are; anything else goes in single quotes, with each ' written as '\''.
-function shellQuote(value) {
-  // Inside the function: top-level code can call it before module constants exist.
-  const plain = new Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789@%+=:,./_-");
-  const text = String(value);
-  return text !== "" && [...text].every((char) => plain.has(char)) ? text : `'${text.split("'").join("'\\''")}'`;
 }
 
 function browserApprovalUnavailableMessage(routeSpec) {
@@ -1872,33 +1875,29 @@ function isBenchRouterKitFile(relativePath) {
   return [GITIGNORE_PATH, ".benchrouter/README.md", ".benchrouter/SETUP_README.md", WORKFLOW_PATH].includes(relativePath);
 }
 
-function prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel }) {
+function prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel, packetPaths }) {
+  const descriptions = {
+    ".benchrouter/cases.": "Add cases from tests, captured calls, or authored examples. Include the expected app outcome.",
+    ".benchrouter/scorer.": "Implement the scorer for the outcome your app uses.",
+    ".benchrouter/calibration.": "Add good and broken outputs to check the scorer locally."
+  };
+  const checklist = [];
+  for (const file of packetPaths) {
+    if (file.endsWith(".README.md")) continue;
+    const prefix = Object.keys(descriptions).find((prefix) => file.startsWith(prefix));
+    if (prefix) checklist.push(`- [ ] \`${file}\` ${descriptions[prefix]}`);
+  }
   return `## BenchRouter setup
 
 Repo: ${targetRepo}
 Route: ${routeName} (${routeId})
 Incumbent model: ${incumbentModel}
 
-### Evaluation route
-- Route ID: ${routeId}
-- TODO: identify the existing call site evaluated. Keep its production model, provider, key, and URL unchanged.
-- TODO: record code_refs and the intended activation base URL env. Production wiring is a later patch.
+### Fill these in
 
-### Eval case source + coverage matrix
-- Branch: TODO test-derived / captured / authored.
-- TODO: list each case, source, critical variant, and expected consumed decision.
-
-### Scorer + import audit
-- TODO: summarize the extracted scorer contract and confirm it has no app imports, fs, network, DB, or nondeterministic clocks.
-
-### Certification limits
-- Certified layer: TODO model-output contract / parser boundary / human-read judge.
-- TODO: list uncovered variants or downstream behavior that this eval does not certify.
-
-### Secrets + CI
-- Runtime host: set the application's existing API key and base URL variables to the BenchRouter runtime key and SDK base URL. Send the route ID as the model.
-- GitHub Actions: keyless through GitHub OIDC. Do not store an eval API key in the repository.
-- TODO: confirm BenchRouter Evals is enabled and has reported after the kit lands.
+- [ ] \`.benchrouter/benchrouter.yml\` Record the call site and base URL variable. Set \`eval_archetype\` for each isolated replay route.
+${checklist.length ? checklist.join("\n") + "\n" : ""}- [ ] In this PR, list the eval's case sources and what the cases and scorer cover.
+- [ ] Check the BenchRouter Evals result on this PR. The workflow uses GitHub OIDC.
 
 ### Rollback
 The evaluation PR does not change production routing. After results and default-branch import, prepare a separate activation patch for this route with its original provider, model (${incumbentModel}), and credential configuration recorded for rollback.
@@ -2201,6 +2200,15 @@ function fail(message, code = "command_failed", exitCode = 1) {
   if (command === "init" || (command === "keys" && args._[1] === "create")) {
     message = redactRuntimeKeys(message);
   }
+  if (command === "setup" || command === "init") {
+    const explicitSetupKey = stringArg("setup-key") ?? process.env.BENCHROUTER_SETUP_KEY?.trim();
+    if (explicitSetupKey?.startsWith("br_setup_") && explicitSetupKey.length > "br_setup_".length) {
+      message = message.replaceAll(explicitSetupKey, "br_setup_…");
+      code = code.replaceAll(explicitSetupKey, "br_setup_…");
+    }
+    message = redactSetupKeys(message);
+    code = redactSetupKeys(code);
+  }
   if (args?.json) {
     process.stderr.write(`${JSON.stringify({ ok: false, error: { code, message } })}\n`);
   } else {
@@ -2349,13 +2357,14 @@ Multiple routes (paired in order; first triple is primary):
 init uses your saved login (\`benchrouter login\`) for a repository that already has a
 BenchRouter group, including each route you add later. The first route of a repository
 with no group needs a setup key: run \`benchrouter setup create --repo owner/repo --yes\`
-and pass it with --setup-key (or BENCHROUTER_SETUP_KEY). A login-only init there stops
+then rerun init. It loads the key from private local config. A login-only init stops
 with repo_not_found and prints that command. If the repository is missing from the
 login's GitHub access, open the installer the CLI prints. Init waits for access and
 checks every 5 seconds for up to 10 minutes.
 
 A new runtime key is saved to the Git-ignored .benchrouter/runtime-key with mode 0600 on Unix. Windows does not restrict the file to its owner.
-Init prints its prefix and secret store commands. Delete the file after the import.
+Init prints its prefix, secret store commands, and a command to save it in a Git-ignored .env.
+Delete the temporary file after you save the key where you need it.
 
 Routes share one product. Pass repeated route triples during init; the generated
 .benchrouter/benchrouter.yml is the single route declaration. The generated kit
