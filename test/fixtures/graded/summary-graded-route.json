@@ -1,0 +1,196 @@
+{
+  "routes": [
+    {
+      "product_id": "prod_example_graded",
+      "route_key": "translate/comparison-translate",
+      "name": "Review translator",
+      "state": "active",
+      "best_model": "openai/gpt-6-luna",
+      "best_reasoning_profile": null,
+      "best_reasoning_off": false,
+      "baseline_model": "openai/gpt-6-luna",
+      "baseline_floor": null,
+      "quality_basis": null,
+      "pending_baseline": null,
+      "original_model": "google/gemini-3.8-flash",
+      "incumbent_lineage": {
+        "observed_model": "google/gemini-3.8-flash",
+        "observed_provider_id": null,
+        "observed_provider_ref": null,
+        "canonical_original_model": "google/gemini-3.8-flash",
+        "initial_baseline_model": "google/gemini-3.8-flash"
+      },
+      "eval_declared": true,
+      "best_model_evidenced": true,
+      "best_model_deprecated": false,
+      "original_model_deprecated": false,
+      "previous_model": "z-ai/glm-5.3-flash",
+      "previous_model_deprecated": false,
+      "runtime": {
+        "total_calls": 51959,
+        "error_calls": 2,
+        "avg_latency_ms": 4069,
+        "last_call_ms_ago": 4865386
+      },
+      "adoption": {
+        "proxy": true,
+        "eval": true,
+        "promotion": true
+      },
+      "saved_usd": 70.284915,
+      "spend": {
+        "total_usd": 10.435935,
+        "production_usd": 8.848673,
+        "evaluation_usd": 1.587262
+      },
+      "product": {
+        "productId": "prod_example_graded",
+        "source": "repo",
+        "displayName": "translate",
+        "repo": {
+          "fullName": "example-org/translate",
+          "repoId": "repo_github_example",
+          "defaultBranch": "main"
+        }
+      },
+      "source": {
+        "kind": "repo",
+        "label": "example-org/translate"
+      },
+      "eval_runner": {
+        "kind": "github_actions",
+        "label": "GitHub Actions",
+        "databricks": null
+      },
+      "repo_full_name": "example-org/translate",
+      "access_kind": "owner",
+      "repo_owner_login": "example-owner",
+      "pr_number": 102,
+      "pr_merged_at": "2026-10-22T11:32:03.539Z",
+      "pr_url": "https://github.com/example-org/translate/pull/102",
+      "open_pr_preview": null,
+      "latest_eval": {
+        "id": "erset_example_4",
+        "model_run_id": "emrun_example_5",
+        "status": "reused",
+        "model_run_status": "reused",
+        "probe_label": null,
+        "action": "reuse",
+        "model": "inclusionai/ling-3.0-flash-vl",
+        "best_model": "openai/gpt-6-luna",
+        "baseline_model": "openai/gpt-6-luna",
+        "eval_ref": "sha-5",
+        "dispatch_ref": "main",
+        "github_run_url": null,
+        "artifacts_url": null,
+        "pr_number": null,
+        "pr_head_sha": null,
+        "decision": null,
+        "reason": null,
+        "failure": null,
+        "failure_summary": null,
+        "setup_kit_version": "0.1.0",
+        "preview": null,
+        "created_at": "2026-12-08T18:42:00.073Z",
+        "uploaded_at": null,
+        "decided_at": null,
+        "total_cases": 15,
+        "pass_rate": 0.2,
+        "quality_score": 0.8870370370370372,
+        "quality_metric": "score_mean",
+        "cost_usd": 0.003398,
+        "uncached_cost_usd": 0.0033972599999999996,
+        "median_latency_ms": 4345,
+        "p95_latency_ms": 8474,
+        "prompt_tokens": 8657,
+        "completion_tokens": 15988,
+        "cached_prompt_tokens": 0,
+        "cache_write_tokens": 0,
+        "failed_comparison": false,
+        "last_attempt_status": "ok",
+        "case_reuse": null,
+        "executable_replay": null,
+        "evidence_oldest_output_at": null,
+        "retry_not_before": null,
+        "failure_billed_usd": null
+      },
+      "eval_activity": {
+        "result_set_id": "erset_example_4",
+        "state": "needs_attention",
+        "serving_evidence_valid": true,
+        "serving_evidence_state": "valid",
+        "coverage_status": "complete",
+        "trigger": "catalog_change",
+        "total_models": 4,
+        "terminal_models": 3,
+        "uploaded_models": 0,
+        "reused_models": 3,
+        "usable_models": 3,
+        "failed_models": 0,
+        "pending_models": 1,
+        "running_models": 0,
+        "queued_models": 1,
+        "skipped_models": 0,
+        "probe_models": 0,
+        "current_tranche": 1,
+        "active_packs": 0,
+        "recovery_state": "none",
+        "estimate": {
+          "candidate_count": 1,
+          "inference_count": 1,
+          "job_count": 2,
+          "rounded_action_minutes": 15
+        },
+        "actual": {
+          "job_count": 0,
+          "duration_seconds": 0,
+          "rounded_action_minutes": 0
+        },
+        "github_run_url": null,
+        "requested_at": "2026-12-08T18:42:00.073Z",
+        "accepted_at": null,
+        "observed_at": null,
+        "started_at": null,
+        "completed_at": null,
+        "execution_released_at": null,
+        "conclusion": null,
+        "first_failure": null,
+        "failure_display": {
+          "title": "Model comparisons need attention",
+          "runs": null,
+          "summary": "We could not complete this evaluation. Review the affected models before retrying.",
+          "label": null,
+          "show_affected_models": true,
+          "show_retry": true
+        },
+        "failure_summary": null,
+        "serving_best_so_far": false,
+        "production_unaffected": true
+      },
+      "catalog_eval_failure": null,
+      "setup_failure": null,
+      "startup_failures": [
+        {
+          "blocked_event_id": "rstart_example_1",
+          "context_key": "production",
+          "purpose": "snapshot_refresh",
+          "pr_number": null,
+          "blocked_at": "2026-12-08T22:11:19.576Z",
+          "message": "Snapshot refresh startup failed three times. BenchRouter retries automatically at or after 2026-12-09 22:11 UTC. If the failed run's log shows a problem in your own workflow, fix it there. Unblock retries now.",
+          "can_unblock": true,
+          "retry_at": "2026-12-09T22:11:19.576Z"
+        }
+      ],
+      "github_hold": null,
+      "route_harness_block": null,
+      "preview": null,
+      "github_workflow": null,
+      "setup_diagnostic": null,
+      "setup_kit": {
+        "current_version": "0.1.0",
+        "main_version": "0.1.0",
+        "setup_version": "0.0.10"
+      }
+    }
+  ]
+}

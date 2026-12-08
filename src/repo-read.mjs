@@ -1,6 +1,7 @@
 import { apiRequest, ApiError, responseError } from "./http.mjs";
 import { isRepoAccessStale, refreshFailureLine, refreshRepoAccess } from "./control-helpers.mjs";
 import { ACCOUNT_CONTROL_TOKEN_PREFIX, LOGIN_COMMAND } from "./config.mjs";
+import { gradedResultParts, isGradedMetric, metricLabel } from "./render.mjs";
 
 /**
  * Exact repo-read path construction for regression tests / request planning. A setup key names
@@ -135,6 +136,8 @@ function printStatus(body, json) {
     process.stdout.write(
       `- ${route.route_key}: ${best}; incumbent ${route.original_model ?? "unknown"}${wiring}${firstCall}${run}${evidence}${decision}\n`
     );
+    // ROUTE-005: a baseline pick still being measured; the route compares against its current baseline until it applies.
+    if (route.pending_baseline?.message) process.stdout.write(`  ${route.pending_baseline.message}\n`);
   }
 }
 
@@ -150,6 +153,9 @@ function printFrontier(body, json) {
   if (body.production_wiring?.first_runtime_call_id) {
     process.stdout.write(`First runtime call: ${body.production_wiring.first_runtime_call_id}\n`);
   }
+  if (body.pending_baseline?.message) process.stdout.write(`${body.pending_baseline.message}\n`);
+  // EVAL-004: a graded route ranks by its metric; each pass count is the scorer's own pass check.
+  if (isGradedMetric(body.quality_metric)) process.stdout.write(`Ranked by: ${metricLabel(body.quality_metric)}\n`);
   const alternatives = Array.isArray(body.ranked_alternatives) ? body.ranked_alternatives : [];
   if (alternatives.length === 0) {
     process.stdout.write("Alternatives: none\n");
@@ -159,7 +165,13 @@ function printFrontier(body, json) {
   for (const alternative of alternatives) {
     const costValue = alternative.estimated_cost_per_1k_representative_calls_usd ?? alternative.cost_per_1k;
     const cost = Number.isFinite(costValue) ? `; $${costValue}/1K` : "";
-    const pass = Number.isFinite(alternative.pass_rate) ? `; pass ${alternative.pass_rate}` : "";
+    const graded = gradedResultParts({
+      metric: isGradedMetric(alternative.quality_metric) ? alternative.quality_metric : body.quality_metric,
+      score: alternative.quality_score,
+      passCount: alternative.pass_count,
+      cases: alternative.cases
+    });
+    const pass = graded ? `; ${graded.join("; ")}` : Number.isFinite(alternative.pass_rate) ? `; pass ${alternative.pass_rate}` : "";
     process.stdout.write(`  ${alternative.rank}. ${alternative.model}${cost}${pass}\n`);
   }
 }
@@ -199,8 +211,10 @@ function printExplanation(body, json) {
   ].filter(Boolean);
   if (flags.length > 0) process.stdout.write(`Roles: ${flags.join(", ")}\n`);
   if (body.evidence) {
-    const parts = [];
-    if (body.evidence.pass_rate != null) parts.push(`pass_rate ${body.evidence.pass_rate}`);
+    const evidence = body.evidence;
+    const graded = gradedResultParts({ metric: evidence.quality_metric, score: evidence.quality_score, passCount: evidence.pass_count, cases: evidence.cases });
+    const parts = graded ?? [];
+    if (!graded && evidence.pass_rate != null) parts.push(`pass_rate ${evidence.pass_rate}`);
     if (body.evidence.measured_billed_eval_cost_usd != null) {
       parts.push(`eval_cost $${body.evidence.measured_billed_eval_cost_usd}`);
     }

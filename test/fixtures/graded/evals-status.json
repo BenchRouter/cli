@@ -1,0 +1,114 @@
+{
+  "ok": true,
+  "route_key": "shop/grouping",
+  "view_id": "production",
+  "label": "your eval, version sha-1",
+  "search_status": {
+    "state": "waiting",
+    "eligible": {
+      "count": 1,
+      "target": 4
+    },
+    "waiting": {
+      "reason": "catalog_request_pending",
+      "until": null
+    },
+    "result_set": {
+      "id": "erset_example_1",
+      "decided_result_set_id": null,
+      "stop_reason": null,
+      "held_models": 0,
+      "reused_models": 27,
+      "measured_models": 29,
+      "executable_replay": null
+    },
+    "models": [
+      {
+        "model": "deepseek/deepseek-v4.1-flash",
+        "roles": [
+          "serving"
+        ],
+        "score": 0.7071563639697668,
+        "quality_metric": "score_mean",
+        "pass_rate": 0,
+        "cost_usd": 0.019111,
+        "p95_ms": 57764,
+        "verdict": "eligible",
+        "reason": "eligible",
+        "reused": true,
+        "eligible_rank": 1,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "meta/muse-ember",
+        "roles": [
+          "baseline"
+        ],
+        "score": 0.6740799417816268,
+        "quality_metric": "score_mean",
+        "pass_rate": 0.25,
+        "cost_usd": 0.026859,
+        "p95_ms": 55649,
+        "verdict": "baseline",
+        "reason": "baseline",
+        "reused": true,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "amazon/nova-lite-v1",
+        "roles": [],
+        "score": 0,
+        "quality_metric": null,
+        "pass_rate": 0,
+        "cost_usd": 0.001809,
+        "p95_ms": 3209,
+        "verdict": "low_pass_rate",
+        "reason": "low_pass_rate",
+        "reused": true,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "anthropic/claude-haiku-5.5",
+        "roles": [],
+        "score": 0.5520152796583804,
+        "quality_metric": "score_mean",
+        "pass_rate": 0.25,
+        "cost_usd": 0.006768,
+        "p95_ms": 10843,
+        "verdict": "low_pass_rate",
+        "reason": "low_pass_rate",
+        "reused": true,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      }
+    ],
+    "next": [
+      {
+        "action": "waits_for_fix",
+        "at": null,
+        "text": "Waits for the route's pending catalog request; the minute drain plans it."
+      }
+    ],
+    "summary": "Waiting (catalog request pending): 1 of 4 eligible"
+  },
+  "spend_usd": 1.40056,
+  "polling": false
+}
