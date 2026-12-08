@@ -1,0 +1,18 @@
+{
+  "config": {
+    "model": "anthropic/claude-haiku-5.5",
+    "state": "pending",
+    "source": "config",
+    "current_model": "meta/muse-ember",
+    "status_label": "waiting for the current evaluation, from benchrouter.yml",
+    "message": "Baseline: meta/muse-ember \u2192 anthropic/claude-haiku-5.5 (waiting for the current evaluation, from benchrouter.yml). The baseline switches when the measurement finishes."
+  },
+  "manual": {
+    "model": "anthropic/claude-haiku-5.5",
+    "state": "measuring",
+    "source": "manual",
+    "current_model": "meta/muse-ember",
+    "status_label": "measuring, set in BenchRouter",
+    "message": "Baseline: meta/muse-ember \u2192 anthropic/claude-haiku-5.5 (measuring, set in BenchRouter). The baseline switches when the measurement finishes."
+  }
+}

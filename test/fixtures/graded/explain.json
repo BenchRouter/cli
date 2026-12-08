@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "repo_full_name": "example-org/shop",
+  "route_key": "shop/grouping",
+  "model": "deepseek/deepseek-v4.1-flash",
+  "state": "best",
+  "is_original": false,
+  "is_baseline": false,
+  "is_best": true,
+  "is_serving": true,
+  "in_registry": true,
+  "representative_token_mix": {
+    "input_tokens": 800,
+    "output_tokens": 400
+  },
+  "catalog": {
+    "estimated_cost_per_1k_representative_calls_usd": 0.2328,
+    "family": "deepseek"
+  },
+  "evidence": {
+    "measured_billed_eval_cost_usd": 0.019111,
+    "pass_rate": 0,
+    "quality_score": 0.7071563639697668,
+    "quality_metric": "score_mean",
+    "pass_count": 0,
+    "cases": 4,
+    "p95_latency_ms": 57764,
+    "completeness": "current",
+    "outcome_code": "eligible",
+    "outcome_reason_code": null,
+    "latency_limit": null,
+    "eligible_rank": 1,
+    "source_result_set_id": "erset_example_1",
+    "source_model_run_id": "emrun_example_1"
+  }
+}

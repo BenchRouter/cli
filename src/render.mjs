@@ -19,6 +19,54 @@ export function formatUsd(value) {
   return number.toFixed(2);
 }
 
+// EVAL-004: as the server's src/shared/graded-quality.ts. A route ranked by a graded metric (a
+// mean score or a named primary metric) leads with that metric; its pass count is only the scorer's
+// own pass check. A route ranked by pass rate prints as before.
+const METRIC_LABELS = {
+  accuracy: "accuracy",
+  exact_match: "exact match",
+  f1: "F1",
+  mrr: "MRR",
+  ndcg_at_10: "NDCG@10",
+  recall_at_1: "Recall@1",
+  recall_at_5: "Recall@5",
+  recall_at_10: "Recall@10",
+  score_mean: "mean score"
+};
+
+/** True when the metric that ranks a result is a graded one, not the pass rate. */
+export function isGradedMetric(metric) {
+  const normalized = typeof metric === "string" ? metric.trim().toLowerCase() : "";
+  return normalized !== "" && normalized !== "pass_rate";
+}
+
+/** The graded metric a list of models ranks by (the first one a model names), or null. */
+export function viewQualityMetric(models) {
+  return models.find((model) => isGradedMetric(model?.quality_metric))?.quality_metric ?? null;
+}
+
+/** "mean score": a graded metric in words. */
+export function metricLabel(metric) {
+  const normalized = metric.trim().toLowerCase();
+  return METRIC_LABELS[normalized] ?? normalized.replaceAll("_", " ");
+}
+
+/** "71% mean score". */
+export function gradedScoreText(metric, score) {
+  return `${Math.round(score * 100)}% ${metricLabel(metric)}`;
+}
+
+/** "scorer pass check 0/4"; null when the counts are not known. */
+export function passCheckText(passCount, cases) {
+  return Number.isFinite(passCount) && Number.isFinite(cases) ? `scorer pass check ${passCount}/${cases}` : null;
+}
+
+/** The graded score and its pass check, or null when the result ranks by pass rate. */
+export function gradedResultParts({ metric, score, passCount, cases }) {
+  if (!isGradedMetric(metric) || !Number.isFinite(score)) return null;
+  return [gradedScoreText(metric, score), passCheckText(passCount, cases)].filter(Boolean);
+}
+
 /** MCP-001 / BILL-001: `benchrouter account show`, the account page with the credential's role. */
 export function renderAccountShow(body) {
   const account = body.account ?? {};
@@ -353,14 +401,24 @@ export function renderRoutesList(routes, archived = []) {
 
 /** Route DTO: route_key, name, state, best_model, original_model, baseline_model, repo_full_name. */
 export function renderRouteShow(route) {
+  const latest = route.latest_eval;
+  // EVAL-004: the run summary carries the pass rate and case count, not the pass count.
+  const graded = latest ? gradedResultParts({
+    metric: latest.quality_metric,
+    score: latest.quality_score,
+    passCount: Number.isFinite(latest.pass_rate) && Number.isFinite(latest.total_cases) ? Math.round(latest.pass_rate * latest.total_cases) : null,
+    cases: latest.total_cases
+  }) : null;
   printLines([
     `${route.route_key}${route.name ? ` (${route.name})` : ""}`,
     `State: ${route.state ?? "unknown"}`,
     `Best: ${route.best_model ?? "unknown"}${route.best_model_evidenced === false ? " (seeded incumbent; no eval evidence)" : ""}`,
     `Incumbent: ${route.original_model ?? "unknown"}`,
     `Baseline: ${route.baseline_model ?? "none"}`,
+    // ROUTE-005: a baseline pick still being measured; the baseline above holds until it applies.
+    ...(route.pending_baseline?.message ? [route.pending_baseline.message] : []),
     ...(route.repo_full_name ? [`Repository: ${route.repo_full_name}`] : []),
-    ...(route.latest_eval ? [`Latest eval: ${route.latest_eval.model ?? "unknown"} ${route.latest_eval.status ?? "unknown"}`] : [])
+    ...(latest ? [`Latest eval: ${latest.model ?? "unknown"} ${latest.status ?? "unknown"}${graded ? `; ${graded.join("; ")}` : ""}`] : [])
   ]);
 }
 
@@ -429,6 +487,8 @@ export function renderEvalsStatus(payload, { all = false } = {}) {
   const stop = set.stop_reason ? `; search stopped: ${set.stop_reason}${set.held_models > 0 ? ` (${set.held_models} held)` : ""}` : "";
   out.push(`Result set: ${set.id ?? "none"}${decided}${stop}; ${set.measured_models ?? 0} measured, ${set.reused_models ?? 0} reused`);
   const rows = Array.isArray(status.models) ? status.models : [];
+  // EVAL-004: a model whose case scores were all 0 or 1 names no metric; the view's metric still ranks it.
+  const viewMetric = viewQualityMetric(rows);
   const models = all ? rows : rows.filter((model) =>
     !(model.verdict === "not_comparable" && typeof model.reason === "string" && model.reason.startsWith("Queued in the search:")));
   const queued = rows.length - models.length;
@@ -446,8 +506,12 @@ export function renderEvalsStatus(payload, { all = false } = {}) {
         model.reused ? "reused" : null,
         model.breaker_open_until ? `breaker open until ${utcMinute(model.breaker_open_until)}` : null
       ].filter(Boolean);
+      const metricName = isGradedMetric(model.quality_metric) ? model.quality_metric : viewMetric;
+      const graded = gradedResultParts({ metric: metricName, score: model.score });
+      const check = Number.isFinite(model.pass_rate) ? ` (scorer pass check ${Math.round(model.pass_rate * 100)}%)` : "";
+      const score = graded ? `${graded[0]}${check}` : `score ${metric(model.score, (v) => v.toFixed(3))}`;
       out.push(
-        `  ${model.model.padEnd(width)}  score ${metric(model.score, (v) => v.toFixed(3))}  cost ${metric(model.cost_usd, (v) => `$${v.toFixed(4)}`)}` +
+        `  ${model.model.padEnd(width)}  ${score}  cost ${metric(model.cost_usd, (v) => `$${v.toFixed(4)}`)}` +
         `  p95 ${metric(model.p95_ms, (v) => `${Math.round(v)}ms`)}  ${verdict}${roles}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`
       );
       if (typeof model.artifacts_url === "string" && model.artifacts_url !== "") out.push(`    artifacts: ${model.artifacts_url}`);
@@ -465,6 +529,7 @@ export function renderEvalsResults(body) {
     out.push(`These results measured ${body.version ?? "no version"}; version ${body.current_version} is being measured.`);
   }
   out.push(`Serving: ${body.serving_model ?? "none"}; incumbent ${body.incumbent ?? "none"}`);
+  if (body.pending_baseline?.message) out.push(body.pending_baseline.message);
   out.push(`Best available: ${body.best_available ?? "none yet"}`);
   const chain = Array.isArray(body.chain) ? body.chain : [];
   if (chain.length > 0) out.push(`Chain: ${chain.join(" > ")}`);
@@ -479,10 +544,19 @@ export function renderEvalsResults(body) {
         model.role !== model.outcome ? model.role : null,
         model.measured_version && model.measured_version !== body.version ? `measured ${model.measured_version}` : null
       ].filter(Boolean);
+      const graded = gradedResultParts({
+        metric: isGradedMetric(model.quality_metric) ? model.quality_metric : body.quality_metric,
+        score: model.quality_score,
+        passCount: model.pass_count,
+        cases: model.cases
+      });
       out.push(
-        `  ${model.model.padEnd(width)}  pass ${model.pass_count ?? "-"}/${model.cases ?? "-"} (${metric(model.pass_rate, (v) => v.toFixed(3))})` +
-        // The ranking uses quality_score: the mean case score, else the pass rate. Shown only when it differs.
-        (typeof model.quality_score === "number" && model.quality_score !== model.pass_rate ? `  quality ${model.quality_score.toFixed(3)}` : "") +
+        `  ${model.model.padEnd(width)}  ` +
+        (graded
+          ? graded.join("  ")
+          : `pass ${model.pass_count ?? "-"}/${model.cases ?? "-"} (${metric(model.pass_rate, (v) => v.toFixed(3))})` +
+            // The ranking uses quality_score: the mean case score, else the pass rate. Shown only when it differs.
+            (typeof model.quality_score === "number" && model.quality_score !== model.pass_rate ? `  quality ${model.quality_score.toFixed(3)}` : "")) +
         `  cost ${metric(model.run_cost_usd, (v) => `$${v.toFixed(4)}`)}  p95 ${metric(model.p95_latency_ms, (v) => `${Math.round(v)}ms`)}` +
         `  ${model.outcome ?? "-"}${model.eligible_rank ? ` #${model.eligible_rank}` : ""}${notes.length > 0 ? ` [${notes.join(", ")}]` : ""}`
       );
@@ -504,11 +578,14 @@ export function renderEvalsResults(body) {
 export function renderEvalsModel(body) {
   const detail = body.detail ?? {};
   const result = detail.result;
+  const graded = result
+    ? gradedResultParts({ metric: result.quality_metric, score: result.quality_score, passCount: result.pass_count, cases: result.cases })
+    : null;
   const out = [
     `${body.route_key} / ${body.model} · ${body.label}`,
     `Context: ${detail.evidence_view?.label ?? "Production"}; role ${detail.role ?? "none"}`,
     result
-      ? `Result: pass ${result.pass_count ?? "-"}/${result.cases ?? "-"} (${metric(result.pass_rate, (v) => v.toFixed(3))})` +
+      ? `Result: ${graded ? graded.join("  ") : `pass ${result.pass_count ?? "-"}/${result.cases ?? "-"} (${metric(result.pass_rate, (v) => v.toFixed(3))})`}` +
         `  cost ${metric(result.actual_cost_usd, (v) => `$${v.toFixed(4)}`)}  p95 ${metric(result.p95_latency_ms, (v) => `${Math.round(v)}ms`)}`
       : "Result: not measured"
   ];
@@ -522,13 +599,16 @@ export function renderEvalsModel(body) {
   out.push(`Latest run: ${latest.model_run_id ?? latest.id} ${latest.status ?? "unknown"}, ${utcMinute(latest.decided_at ?? latest.created_at)}; ${cases.length} case(s)`);
   if (latest.failure) out.push(`Run failure: ${latest.failure.message ?? latest.failure.code ?? JSON.stringify(latest.failure)}`);
   const failing = cases.filter((row) => row.outcome !== "pass");
+  // EVAL-004: on a graded run a failing case failed the scorer's pass check; its score still ranks the model.
+  const gradedRun = isGradedMetric(latest.quality_metric);
   if (failing.length > 0) {
-    out.push(`Failing cases: ${failing.length}`);
+    out.push(`${gradedRun ? "Cases that failed the scorer pass check" : "Failing cases"}: ${failing.length}`);
     const width = Math.max(...failing.map((row) => row.case_id.length));
     for (const row of failing) {
       const notes = [row.output_archived ? "output archived" : null, row.output_cut_off ? "output cut off" : null].filter(Boolean);
+      const score = gradedRun && Number.isFinite(row.result?.score) ? `score ${Math.round(row.result.score * 100)}%, ` : "";
       out.push(
-        `  ${row.case_id.padEnd(width)}  ${(row.critical ? "critical" : "").padEnd(8)}  ${row.outcome}${row.result?.error ? `: ${row.result.error}` : ""}` +
+        `  ${row.case_id.padEnd(width)}  ${(row.critical ? "critical" : "").padEnd(8)}  ${score}${row.outcome}${row.result?.error ? `: ${row.result.error}` : ""}` +
         `${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`
       );
     }
