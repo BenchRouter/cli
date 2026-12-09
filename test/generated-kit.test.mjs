@@ -54,7 +54,7 @@ function gitTrack(root, files) {
   }
 }
 
-const legacyManifest = `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {incumbent_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`;
+const legacyManifest = `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {baseline_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`;
 
 function packetFiles() {
   return [...kit].map(([name, content]) => ({
@@ -357,7 +357,7 @@ test("RUN-001 refresh preserves customer Node22 and post-step AST without new se
 test("RUN-001 exact kit apply preserves customer files and checks every digest before writing", async (t) => {
   const root = await targetRepo(t);
   // A real declared route; no server or filesystem double.
-  const yaml = `version: 1\nproduct:\n  slug: app\n  repo: example/app\n  default_branch: main\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {incumbent_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      command: node .benchrouter/bootstrap.mjs run\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`;
+  const yaml = `version: 1\nproduct:\n  slug: app\n  repo: example/app\n  default_branch: main\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {baseline_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      command: node .benchrouter/bootstrap.mjs run\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`;
   const preserved = new Map([
     [".benchrouter/benchrouter.yml", yaml], [".benchrouter/scorer.chat.js", "module.exports = { score: () => ({ pass: false }) };\n"],
     [".benchrouter/cases.chat.json", "[]\n"], [".benchrouter/SETUP_README.md", "Customer setup guide\n"],
@@ -410,7 +410,7 @@ function legacyCustomerWorkflow() {
 
 test("SETUP-001 upgrade migrates a legacy kit: setup, post steps, runner and comments move into the stub", async (t) => {
   const root = await targetRepo(t, legacyKit);
-  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {incumbent_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`);
+  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {baseline_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`);
   await writeFile(path.join(root, ".benchrouter/.gitignore"), "results*.jsonl\nresults/\n");
   await writeFile(path.join(root, "package.json"), JSON.stringify({ scripts: {
     test: "node --test", "benchrouter:capture": "node .benchrouter/bootstrap.mjs capture", "benchrouter:calibrate": "node .benchrouter/bootstrap.mjs calibrate"
@@ -485,7 +485,7 @@ test("upgrade removes the dead benchrouter:eval script that ran bootstrap run, a
 
 test("upgrade keeps a bootstrap or trust file that is not BenchRouter's or is not committed", async (t) => {
   const root = await targetRepo(t);
-  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {incumbent_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`);
+  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {baseline_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`);
   await writeFile(path.join(root, ".benchrouter/bootstrap.mjs"), "console.log('customer tool');\n");
   await writeFile(path.join(root, ".benchrouter/trust.json"), '{"customer": true}\n');
   await applyUpgradePacket({ outputDir: root, files: packetFiles() });
@@ -530,7 +530,7 @@ test("RUN-001 local commands write the vendored bootstrap and trust into .benchr
 
 test("RUN-001 a read-only legacy trust fails preflight without changing an earlier kit file", async (t) => {
   const root = await targetRepo(t, legacyKit);
-  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {incumbent_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`);
+  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), `version: 1\nproduct: {slug: app, repo: example/app, default_branch: main}\nroutes:\n  - id: chat\n    route_id: app/chat\n    name: Chat\n    code_refs: [src/app.js]\n    seed: {baseline_model: openai/gpt-4o-mini}\n    call_site: {base_url_env: OPENAI_BASE_URL}\n    eval_pack:\n      workflow: .github/workflows/benchrouter-evals.yml\n      scorer: .benchrouter/scorer.chat.js\n      result_schema: benchrouter.result.v1\n      case_refs: [.benchrouter/cases.chat.json]\n`);
   const before = new Map(packetFiles().map((file) => [file.path, file.content + "\n"]));
   for (const [name, content] of before) await writeFile(path.join(root, name), content);
   gitTrack(root, [".benchrouter/trust.json"]);

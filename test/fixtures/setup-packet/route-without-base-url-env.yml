@@ -10,7 +10,7 @@
       base_url_env: ""
       api_family: anthropic_messages
     seed:
-      incumbent_model: anthropic/claude-haiku-5.5
+      baseline_model: anthropic/claude-haiku-5.5
     eval_pack:
       id: panel_summarize_v1
       config_path: .benchrouter/benchrouter.yml

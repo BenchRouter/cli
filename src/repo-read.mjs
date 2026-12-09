@@ -134,7 +134,7 @@ function printStatus(body, json) {
       : "";
     const best = route.gated ? "awaiting evidence" : `best ${route.best_model ?? "not selected"}`;
     process.stdout.write(
-      `- ${route.route_key}: ${best}; incumbent ${route.original_model ?? "unknown"}${wiring}${firstCall}${run}${evidence}${decision}\n`
+      `- ${route.route_key}: ${best}; original model ${route.original_model ?? "unknown"}${wiring}${firstCall}${run}${evidence}${decision}\n`
     );
     // ROUTE-005: a baseline pick still being measured; the route compares against its current baseline until it applies.
     if (route.pending_baseline?.message) process.stdout.write(`  ${route.pending_baseline.message}\n`);
@@ -144,7 +144,7 @@ function printStatus(body, json) {
 function printFrontier(body, json) {
   if (json) return printJson(body);
   process.stdout.write(`${body.route_key}\n`);
-  process.stdout.write(`Incumbent: ${body.incumbent?.model ?? body.original_model ?? "unknown"}\n`);
+  process.stdout.write(`Original model: ${body.incumbent?.model ?? body.original_model ?? "unknown"}\n`);
   process.stdout.write(`Best: ${body.best_pick ?? body.best_model ?? "not selected"}\n`);
   if (body.serving_model) process.stdout.write(`Serving: ${body.serving_model}\n`);
   if (typeof body.wired === "boolean") {

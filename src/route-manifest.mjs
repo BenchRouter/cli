@@ -98,6 +98,9 @@ function normalizeRoute(route, index) {
   const value = objectValue(route, prefix);
   const callSite = objectValue(value.call_site, `${prefix}.call_site`);
   const seed = objectValue(value.seed, `${prefix}.seed`);
+  if (seed.incumbent_model !== undefined) {
+    throw new Error(`${prefix}.seed.incumbent_model was renamed to seed.baseline_model`);
+  }
   const evalPack = objectValue(value.eval_pack, `${prefix}.eval_pack`);
   const metadata = value.metadata && typeof value.metadata === "object" && !Array.isArray(value.metadata)
     ? value.metadata
@@ -130,7 +133,7 @@ function normalizeRoute(route, index) {
     callSiteApiFamily: optionalString(callSite.api_family),
     providerId: optionalString(callSite.provider_id),
     providerRef: optionalString(callSite.provider_ref),
-    incumbentModel: requiredString(seed.incumbent_model, `${prefix}.seed.incumbent_model`),
+    baselineModel: requiredString(seed.baseline_model, `${prefix}.seed.baseline_model`),
     evalArchetype: optionalString(metadata.eval_archetype),
     evalMode,
     configPath: optionalString(evalPack.config_path),

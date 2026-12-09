@@ -413,7 +413,7 @@ export function renderRouteShow(route) {
     `${route.route_key}${route.name ? ` (${route.name})` : ""}`,
     `State: ${route.state ?? "unknown"}`,
     `Best: ${route.best_model ?? "unknown"}${route.best_model_evidenced === false ? " (seeded incumbent; no eval evidence)" : ""}`,
-    `Incumbent: ${route.original_model ?? "unknown"}`,
+    `Original model: ${route.original_model ?? "unknown"}`,
     `Baseline: ${route.baseline_model ?? "none"}`,
     // ROUTE-005: a baseline pick still being measured; the baseline above holds until it applies.
     ...(route.pending_baseline?.message ? [route.pending_baseline.message] : []),
@@ -528,7 +528,7 @@ export function renderEvalsResults(body) {
   if (body.current_version && body.version !== body.current_version) {
     out.push(`These results measured ${body.version ?? "no version"}; version ${body.current_version} is being measured.`);
   }
-  out.push(`Serving: ${body.serving_model ?? "none"}; incumbent ${body.incumbent ?? "none"}`);
+  out.push(`Serving: ${body.serving_model ?? "none"}; original model ${body.incumbent ?? "none"}`);
   if (body.pending_baseline?.message) out.push(body.pending_baseline.message);
   out.push(`Best available: ${body.best_available ?? "none yet"}`);
   const chain = Array.isArray(body.chain) ? body.chain : [];

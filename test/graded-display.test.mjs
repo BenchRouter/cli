@@ -38,7 +38,7 @@ test("frontier names the graded metric and shows each alternative's mean beside 
   assert.equal(out.status, 0, out.stderr);
   assert.equal(out.stdout, [
     "shop/grouping",
-    "Incumbent: openai/gpt-6-luna",
+    "Original model: openai/gpt-6-luna",
     "Best: deepseek/deepseek-v4.1-flash",
     "Serving: deepseek/deepseek-v4.1-flash",
     "Wired: yes",
@@ -98,7 +98,7 @@ test("evals results lead each model with its mean and print a pending pick", asy
   const out = await runCli(["evals", "results", "shop/grouping", "--api-url", replay.url, ...token]);
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.split("\n");
-  assert.equal(lines[lines.indexOf("Serving: deepseek/deepseek-v4.1-flash; incumbent openai/gpt-6-luna") + 1], pending.manual.message);
+  assert.equal(lines[lines.indexOf("Serving: deepseek/deepseek-v4.1-flash; original model openai/gpt-6-luna") + 1], pending.manual.message);
   const winner = lines.find((line) => line.startsWith("  deepseek/deepseek-v4.1-flash"));
   assert.equal(winner.split("  cost ")[0].trim(), "deepseek/deepseek-v4.1-flash  71% mean score  scorer pass check 0/4");
   assert.ok(!out.stdout.includes("pass 0/4"), out.stdout);
@@ -123,6 +123,7 @@ test("routes show prints the latest graded eval with its mean and a pending base
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.split("\n");
   assert.equal(lines[lines.findIndex((line) => line.startsWith("Baseline: ")) + 1], pending.config.message);
+  assert.ok(lines.some((line) => line.startsWith("Original model: ")), out.stdout);
   assert.equal(lines.at(-2), `Latest eval: ${route.latest_eval.model} reused; 89% mean score; scorer pass check 3/15`);
 });
 
