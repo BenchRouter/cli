@@ -37,7 +37,7 @@ ${product ? "product:\n  slug: app\n  repo: example/app\n  default_branch: main\
       base_url_env: OPENAI_BASE_URL
       api_family: openai_chat_completions
     seed:
-      incumbent_model: openai/gpt-4o-mini
+      baseline_model: openai/gpt-4o-mini
     eval_pack:
       id: chat_v1
       config_path: ${MANIFEST}

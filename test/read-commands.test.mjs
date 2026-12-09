@@ -67,7 +67,7 @@ test("status, frontier, and failures replay unchanged recorded contracts end to 
   assert.equal(statusHuman.status, 0, statusHuman.stderr);
   assert.equal(
     statusHuman.stdout,
-    "example/app\n- app/chat: best minimax/minimax-m2.7; incumbent minimax/minimax-m2.7; wired in production; latest eval decided; production evidence ers_recorded\n"
+    "example/app\n- app/chat: best minimax/minimax-m2.7; original model minimax/minimax-m2.7; wired in production; latest eval decided; production evidence ers_recorded\n"
   );
   const statusJson = await runCli(["status", ...common, "--json"], { BENCHROUTER_SETUP_KEY: repoToken });
   assert.equal(statusJson.status, 0, statusJson.stderr);
@@ -79,7 +79,7 @@ test("status, frontier, and failures replay unchanged recorded contracts end to 
     frontierHuman.stdout,
     [
       "app/chat",
-      "Incumbent: minimax/minimax-m2.7",
+      "Original model: minimax/minimax-m2.7",
       "Best: minimax/minimax-m2.7",
       "Alternatives: none",
       ""

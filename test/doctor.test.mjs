@@ -242,6 +242,16 @@ test("doctor refuses a directory where a declared file belongs", { timeout: 4900
   assert.ok(result.stderr.includes(`route ${routeId}: declared file eval/config-dir is not a regular file`), result.stderr);
 });
 
+test("doctor names the seed.incumbent_model rename", { timeout: 4900 }, async (t) => {
+  const root = await createTargetRepo(t, { codeRefText: "const baseURL = process.env.OPENAI_BASE_URL;" });
+  const manifest = parseYaml(manifestYaml());
+  manifest.routes[0].seed = { incumbent_model: "openai/gpt-4o-mini" };
+  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), stringifyYaml(manifest));
+  const result = await runCli(["doctor", "--skip-github-workflow", "--api-url", "http://127.0.0.1:9"], root);
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("seed.incumbent_model was renamed to seed.baseline_model"), result.stderr);
+});
+
 test("doctor allows an undeclared scorer and still checks existing replay cases", { timeout: 4900 }, async (t) => {
   const root = await createTargetRepo(t, { codeRefText: "const baseURL = process.env.OPENAI_BASE_URL;" });
   const manifest = parseYaml(manifestYaml());
@@ -857,7 +867,7 @@ routes:
     call_site:
       base_url_env: LOCAL_CHAT_BASE_URL
     seed:
-      incumbent_model: local/incumbent
+      baseline_model: local/incumbent
     eval_pack:
       workflow: .github/workflows/benchrouter-evals.yml
       scorer: .benchrouter/scorer.chat.js
@@ -877,21 +887,21 @@ routes:
     name: Server Reconstructed Chat
     code_refs: []
     call_site: { base_url_env: WRONG_BASE_URL }
-    seed: { incumbent_model: wrong/model }
+    seed: { baseline_model: wrong/model }
     eval_pack: { workflow: wrong, scorer: wrong, result_schema: wrong, case_refs: [wrong] }
   - id: summarize
     route_id: app/summarize
     name: Summarize
     code_refs: [src/summarize.ts]
     call_site: { base_url_env: SUMMARIZE_BASE_URL }
-    seed: { incumbent_model: openai/gpt-5.4-nano }
+    seed: { baseline_model: openai/gpt-5.4-nano }
     eval_pack: { workflow: .github/workflows/benchrouter-evals.yml, scorer: .benchrouter/scorer.summarize.js, result_schema: benchrouter.result.v1, case_refs: [.benchrouter/cases.summarize.json] }
   - id: classify
     route_id: app/classify
     name: Classify
     code_refs: [src/classify.ts]
     call_site: { base_url_env: CLASSIFY_BASE_URL }
-    seed: { incumbent_model: google/gemini-2.5-flash-lite }
+    seed: { baseline_model: google/gemini-2.5-flash-lite }
     eval_pack: { workflow: .github/workflows/benchrouter-evals.yml, scorer: .benchrouter/scorer.classify.js, result_schema: benchrouter.result.v1, case_refs: [.benchrouter/cases.classify.json] }
 `;
   const setupServer = await startFixtureProxy(t, {
@@ -2198,7 +2208,7 @@ routes:
     name: Local Chat Name
     code_refs: [src/chat.ts]
     call_site: { base_url_env: MY_CLAUDE_URL }
-    seed: { incumbent_model: anthropic/claude-haiku-4.5 }
+    seed: { baseline_model: anthropic/claude-haiku-4.5 }
     eval_pack:
       mode: repository_executable
       api_family: openai_chat_completions
@@ -2255,7 +2265,7 @@ routes:
       base_url_env: OPENAI_BASE_URL
       api_family: openai_chat_completions
     seed:
-      incumbent_model: openai/gpt-4o-mini
+      baseline_model: openai/gpt-4o-mini
     eval_pack:
       id: chat_v1
       config_path: .benchrouter/benchrouter.yml
@@ -2281,7 +2291,7 @@ function multiRouteManifestYaml() {
       provider_id: openai
       provider_ref: gpt-5.4-nano
     seed:
-      incumbent_model: openai/gpt-5.4-nano
+      baseline_model: openai/gpt-5.4-nano
     eval_pack:
       id: summarize_v1
       config_path: .benchrouter/benchrouter.yml
@@ -2315,7 +2325,7 @@ routes:
       provider_id: anthropic
       provider_ref: claude-haiku-4-5-20251001
     seed:
-      incumbent_model: anthropic/claude-haiku-4.5
+      baseline_model: anthropic/claude-haiku-4.5
     eval_pack:
       mode: repository_executable
       api_family: anthropic_messages

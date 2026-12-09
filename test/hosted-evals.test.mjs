@@ -61,7 +61,7 @@ test("evals overview and results print the hosted-eval reads (MCP-001, EVAL-016)
     "Recorded eval spend: $0.71",
     "Next:",
     "  2026-10-28 18:17Z  Background coverage checks one more challenger at the next batch.",
-    "Serving: deepseek/deepseek-v4-flash; incumbent anthropic/claude-haiku-4.5",
+    "Serving: deepseek/deepseek-v4-flash; original model anthropic/claude-haiku-4.5",
     "Best available: sao10k/l3-lunaris-8b",
     "Chain: sao10k/l3-lunaris-8b > mistralai/voxtral-small-24b-2507 > microsoft/phi-4 > meta-llama/llama-3.1-8b-instruct > openai/gpt-5.6-luna",
     "Models:",
@@ -93,7 +93,7 @@ test("evals results --pr reads that pull request's view and prints its quality t
   assert.ok(lines.includes("Best available: google/gemma-4-31b-it"), human.stdout);
   assert.ok(lines.includes("Chain: google/gemma-4-31b-it > particle-ai/particle-1 > google/gemini-3.8-flash"), human.stdout);
   assert.ok(lines.includes(resultsPrView.quality_tie.message), human.stdout);
-  assert.ok(lines.includes("Serving: inception/mercury-2.5; incumbent google/gemini-3.8-flash"), human.stdout);
+  assert.ok(lines.includes("Serving: inception/mercury-2.5; original model google/gemini-3.8-flash"), human.stdout);
 
   const json = await runCli(["evals", "results", "iphonesize/comparison-copy", "--pr", "99", "--api-url", replay.url, ...token, "--json"]);
   assert.equal(json.status, 0, json.stderr);
