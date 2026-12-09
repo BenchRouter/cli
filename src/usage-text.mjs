@@ -795,15 +795,16 @@ Options:
   --yes, -y
 ${ACCOUNT_FLAGS}`,
   baseline: `Usage:
-  benchrouter baseline set <route-key> --result-set <id> --model <model-id>
+  benchrouter baseline set <route-key> --result-set <id> --model <model-id> [--reasoning-profile <key@revision>]
 
 Options:
   --result-set <id>
   --model <id>
+  --reasoning-profile <key@revision>  Setting to measure and use, for example effort:low@2. Default: the model as sent.
   --yes, -y
 ${ACCOUNT_FLAGS}`,
   "baseline set": `Usage:
-  benchrouter baseline set <route-key> --result-set <id> --model <model-id>
+  benchrouter baseline set <route-key> --result-set <id> --model <model-id> [--reasoning-profile <key@revision>]
 
 Run benchrouter routes catalog <route-key> --json and use
 production_policy_evidence.result_set_id for --result-set. This works for
@@ -812,6 +813,7 @@ hosted and repository routes. The frontier command is for repository routes only
 Options:
   --result-set <id>
   --model <id>
+  --reasoning-profile <key@revision>  Setting to measure and use, for example effort:low@2. Default: the model as sent.
   --yes, -y
 ${ACCOUNT_FLAGS}`,
   proposals: `Usage:
@@ -988,7 +990,7 @@ export function topLevelControlUsageLines() {
   benchrouter evals status|results|model <route-key> ... --pr <number>   (an open PR's preview)
   benchrouter blocks list|unblock [--json]
   benchrouter public status|frontier [--json]
-  benchrouter baseline set <route-key> --result-set <id> --model <id> [--yes]
+  benchrouter baseline set <route-key> --result-set <id> --model <id> [--reasoning-profile <key@revision>] [--yes]
   benchrouter databricks connect --host <url> --catalog <catalog> --schema <schema> [--json]
   benchrouter databricks status [--host <url>] [--all] [--json]
   benchrouter databricks add-eval <route> <folder> [--host <url>] [--json]

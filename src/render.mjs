@@ -675,15 +675,26 @@ export function renderEvalsRun(body) {
   );
 }
 
-export function renderBaselineSet(body) {
+export function renderBaselineSet(body, reasoningProfile) {
+  const setting = reasoningProfile ? ` at ${reasoningProfile}` : "";
+  if (body.outcome === "baseline_measurement_queued" || body.outcome === "baseline_measurement_pending") {
+    process.stdout.write(`${body.message}\n`);
+    return;
+  }
   if (body.already_baseline) {
     process.stdout.write(
-      `${body.route_key}: ${body.baseline_model} is already the baseline for result set ${body.result_set_id}.\n`
+      `${body.route_key}: ${body.baseline_model} is already the baseline${setting} for result set ${body.result_set_id}.\n`
+    );
+    return;
+  }
+  if (body.preview === true) {
+    process.stdout.write(
+      `${body.route_key}: the baseline of this pull request's preview is now ${body.baseline_model}${setting}. The route keeps its baseline until the pull request merges.\n`
     );
     return;
   }
   process.stdout.write(
-    `${body.route_key}: baseline set to ${body.baseline_model} (was ${body.previous_model ?? "none"}) on ${body.result_set_id}.\n`
+    `${body.route_key}: baseline set to ${body.baseline_model}${setting} (was ${body.previous_model ?? "none"}) on ${body.result_set_id}.\n`
   );
 }
 
