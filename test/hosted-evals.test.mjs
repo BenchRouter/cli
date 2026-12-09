@@ -284,6 +284,56 @@ test("evals draft and baseline set help explain the input contracts", async () =
   assert.match(baseline.stdout, /frontier command is for repository routes only/);
 });
 
+test("baseline set sends reasoning_profile only when given and prints the measurement message", async (t) => {
+  const path = "POST /v1/dashboard/routes/app/chat/result-sets/ers_1/set-baseline";
+  const set = { ok: true, already_baseline: false, route_key: "app/chat", result_set_id: "ers_1", baseline_model: "vendor/model-a", previous_model: "vendor/model-b" };
+  const queued = {
+    ok: true,
+    outcome: "baseline_measurement_queued",
+    message: "BenchRouter is measuring vendor/model-a (effort:low@2); the baseline switches when it finishes.",
+    route_key: "app/chat",
+    requested_baseline_model: "vendor/model-a",
+    requested_reasoning_profile: "effort:low@2",
+    result_set_id: "ers_1",
+    model_run_id: "mr_1",
+    baseline_model: "vendor/model-b",
+    best_model: "vendor/model-a"
+  };
+  const pending = {
+    ...queued,
+    outcome: "baseline_measurement_pending",
+    message: "BenchRouter will measure vendor/model-a (effort:low@2) when this route's current evaluation finishes; the baseline switches when that measurement finishes.",
+    result_set_id: null,
+    model_run_id: null
+  };
+  const plain = await startServer(t, { [path]: set });
+  const base = ["baseline", "set", "app/chat", "--result-set", "ers_1", "--model", "vendor/model-a", "--yes", ...token];
+  const without = await runCli([...base, "--api-url", plain.url]);
+  assert.equal(without.status, 0, without.stderr);
+  assert.deepEqual(plain.requests.map((r) => r.body), [{ model: "vendor/model-a" }]);
+  assert.match(without.stdout, /baseline set to vendor\/model-a/);
+
+  for (const answer of [queued, pending]) {
+    const measuring = await startServer(t, { [path]: answer }, 202);
+    const withProfile = await runCli([...base, "--reasoning-profile", "effort:low@2", "--api-url", measuring.url]);
+    assert.equal(withProfile.status, 0, withProfile.stderr);
+    assert.deepEqual(measuring.requests.map((r) => r.body), [{ model: "vendor/model-a", reasoning_profile: "effort:low@2" }]);
+    assert.equal(withProfile.stdout, `${answer.message}\n`);
+  }
+});
+
+test("baseline set refuses a malformed --reasoning-profile before any request", async (t) => {
+  const replay = await startServer(t, {});
+  const base = ["baseline", "set", "app/chat", "--result-set", "ers_1", "--model", "vendor/model-a", "--yes", "--api-url", replay.url, ...token];
+  for (const bad of ["effort:low", "effort:low@", "@2", "effort:low@02", "effort:low@-1", "effort:low@1.5", "ef fort@2", "a@b@2"]) {
+    const result = await runCli([...base, "--reasoning-profile", bad]);
+    assert.equal(result.status, 1, `${bad}: ${result.stderr}`);
+    assert.match(result.stderr, /--reasoning-profile must be <key>@<revision>, for example effort:low@2\./);
+  }
+  assert.equal((await runCli([...base, "--reasoning-profile", "effort:low@0"])).stderr.includes("must be <key>@"), false);
+  assert.equal(replay.requests.length, 1);
+});
+
 test("evals approve needs --yes in JSON mode, then posts the card hash for the draft", async (t) => {
   const approved = { ok: true, version_id: "evv_1", route_key: "ticket-labels/main", result_set_id: "erset_1", replayed: false };
   const replay = await startServer(t, { "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": approved });

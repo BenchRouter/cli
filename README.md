@@ -435,7 +435,7 @@ benchrouter evals refresh-preview <route-key> <result-set-id> [--model <id>]
 benchrouter blocks list [--repo owner/repo]
 benchrouter blocks unblock --repo owner/repo [--route <route-key>] | --route <route-key> | --all-blocked
 benchrouter public status|frontier [--json]
-benchrouter baseline set <route-key> --result-set <id> --model <id> [--yes]
+benchrouter baseline set <route-key> --result-set <id> --model <id> [--reasoning-profile <key@revision>] [--yes]
 benchrouter databricks connect|status|add-eval|disconnect
 ```
 

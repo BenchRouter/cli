@@ -313,12 +313,12 @@ export const customerPaths = {
   /** DELETE /v1/billing/auto-reload (BILL-005). */
   autoReloadDisable: () => ({ method: "DELETE", path: "/v1/billing/auto-reload", label: "billing auto-reload disable" }),
 
-  /** POST /v1/dashboard/routes/:routeKey/result-sets/:resultSetId/set-baseline — body { model } */
-  routeBaselineSet: (routeKey, resultSetId, model) => ({
+  /** POST /v1/dashboard/routes/:routeKey/result-sets/:resultSetId/set-baseline — body { model, reasoning_profile? } */
+  routeBaselineSet: (routeKey, resultSetId, model, reasoningProfile) => ({
     method: "POST",
     path: `/v1/dashboard/routes/${encodeRouteKey(routeKey)}/result-sets/${encodePathSegment(resultSetId)}/set-baseline`,
     label: "baseline set",
-    body: { model }
+    body: reasoningProfile ? { model, reasoning_profile: reasoningProfile } : { model }
   })
 };
 

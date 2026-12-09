@@ -52,7 +52,7 @@ export const CONTROL_COMMAND_FLAGS = {
   "evals retry": [...ACCOUNT_WRITE, "result-set", "route"],
   "evals harness-retry": [...ACCOUNT_WRITE, "model"],
   "evals refresh-preview": [...ACCOUNT_WRITE, "result-set", "model"],
-  baseline: [...ACCOUNT_WRITE, "result-set", "result-set-id", "model"],
+  baseline: [...ACCOUNT_WRITE, "result-set", "result-set-id", "model", "reasoning-profile"],
   "blocks list": [...ACCOUNT, "repo"],
   "blocks unblock": [...ACCOUNT_WRITE, "repo", "route", "all-blocked"],
   "public status": PUBLIC,

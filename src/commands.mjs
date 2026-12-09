@@ -930,6 +930,18 @@ async function runBlocks(ctx) {
   return unknown(ctx, "blocks", sub);
 }
 
+/** key@revision: a key with no whitespace or '@', and a revision that is a whole number without a leading zero. */
+function isReasoningProfile(value) {
+  const at = value.lastIndexOf("@");
+  if (at < 1) return false;
+  const key = value.slice(0, at);
+  const revision = value.slice(at + 1);
+  for (const char of key) {
+    if (char === "@" || char.trim() === "") return false;
+  }
+  return revision !== "" && String(Number(revision)) === revision && Number.isSafeInteger(Number(revision)) && Number(revision) >= 0;
+}
+
 async function runBaseline(ctx) {
   const sub = subcommand(ctx);
   if (!sub) return ctx.usage(1, "baseline", "Missing subcommand. Try: baseline set");
@@ -937,18 +949,22 @@ async function runBaseline(ctx) {
   const routeKey = ctx.args._[2];
   const resultSetId = ctx.stringArg("result-set") ?? ctx.stringArg("result-set-id");
   const model = ctx.stringArg("model");
+  const reasoningProfile = optionValue(ctx, "reasoning-profile", "baseline set");
   if (!routeKey) return ctx.usage(1, "baseline set", "Missing route key.");
   if (!resultSetId) return ctx.usage(1, "baseline set", "Missing --result-set.");
   if (!model) return ctx.usage(1, "baseline set", "Missing --model.");
+  if (reasoningProfile !== undefined && !isReasoningProfile(reasoningProfile)) {
+    return ctx.usage(1, "baseline set", "--reasoning-profile must be <key>@<revision>, for example effort:low@2.");
+  }
   await requireMutationConfirmation(
     ctx,
     render.mutationSummary(
-      "Set route comparison baseline",
-      `route_key=${routeKey} result_set_id=${resultSetId} model=${model}`
+      "Set route comparison baseline (a model or setting with no result yet is measured first and may spend eval credits)",
+      `route_key=${routeKey} result_set_id=${resultSetId} model=${model}${reasoningProfile ? ` reasoning_profile=${reasoningProfile}` : ""}`
     )
   );
-  const body = await accountRequest(ctx, customerPaths.routeBaselineSet(routeKey, resultSetId, model));
-  return emit(ctx, body, () => render.renderBaselineSet(body));
+  const body = await accountRequest(ctx, customerPaths.routeBaselineSet(routeKey, resultSetId, model, reasoningProfile));
+  return emit(ctx, body, () => render.renderBaselineSet(body, reasoningProfile));
 }
 
 async function runProposals(ctx) {
