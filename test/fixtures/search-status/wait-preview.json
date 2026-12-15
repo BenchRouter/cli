@@ -1,0 +1,77 @@
+{
+  "ok": true,
+  "route_key": "example/chat",
+  "name": "chat",
+  "label": "PR #1 preview",
+  "version": "1",
+  "serving_model": "google/gemini-2.5-flash-lite",
+  "incumbent": "google/gemini-2.5-flash-lite",
+  "search_status": {
+    "state": "searching",
+    "eligible": {
+      "count": 0,
+      "target": 4
+    },
+    "waiting": null,
+    "result_set": {
+      "id": "preview",
+      "decided_result_set_id": null,
+      "stop_reason": null,
+      "held_models": 0,
+      "reused_models": 0,
+      "measured_models": 0,
+      "executable_replay": null
+    },
+    "models": [
+      {
+        "model": "minimax/minimax-m2.7",
+        "roles": [
+          "baseline",
+          "serving",
+          "preview_leader"
+        ],
+        "score": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "queued",
+        "reason": null,
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker_open_until": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "lab/ahead-5",
+        "roles": [],
+        "score": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "not_comparable",
+        "reason": "Queued in the search: position 5",
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker_open_until": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      }
+    ],
+    "next": [
+      {
+        "action": "search_continues",
+        "at": null,
+        "text": "The search continues tranche by tranche until it reaches the target or runs out of challengers."
+      }
+    ],
+    "summary": "Searching: 0 of 4 eligible, 1 queued"
+  },
+  "spend_usd": 0,
+  "polling": true,
+  "head_sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "pr_state": "open",
+  "setup_failure": null
+}

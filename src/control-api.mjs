@@ -240,12 +240,12 @@ export const customerPaths = {
   },
 
   /**
-   * GET /v1/hosted-evals/:routeKey/status — the production context's search status, the
+   * GET /v1/hosted-evals/:routeKey/status — a PR preview or the production
    * route's eval spend and polling (ROUTE-005). The route key is one encoded path segment.
    */
-  evalsStatus: (routeKey) => ({
+  evalsStatus: (routeKey, prNumber) => ({
     method: "GET",
-    path: `/v1/hosted-evals/${encodePathSegment(routeKey)}/status`,
+    path: `/v1/hosted-evals/${encodePathSegment(routeKey)}/status${prNumber != null ? `?pr=${prNumber}` : ""}`,
     label: "evals status"
   }),
 

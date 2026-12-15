@@ -22,6 +22,7 @@ import { resolveControlUsageName } from "./usage-text.mjs";
 import { runLogin } from "./login.mjs";
 import { runDatabricksConnect } from "./databricks-connect.mjs";
 import { runDatabricksCommand } from "./databricks-commands.mjs";
+import { buildStatusPayload, runEvalsWait, setupFailureMessage } from "./evals-wait.mjs";
 import { runFeedback } from "./feedback.mjs";
 
 import { RUNTIME_KEY_PATH, withRuntimeKeyFile } from "./generated-kit.mjs";
@@ -55,7 +56,7 @@ export function isControlPlaneCommand(command) {
  * @param {object} ctx.args
  * @param {string} ctx.command
  * @param {(name: string, fallback?: string) => string|undefined} ctx.stringArg
- * @param {(message: string, code?: string, exitCode?: number) => never} ctx.fail
+ * @param {(message: string, code?: string, exitCode?: number, options?: object) => void} ctx.fail
  * @param {(status: number, commandName?: string, message?: string) => never} ctx.usage
  * @param {(question: string) => Promise<boolean>} ctx.confirmPrompt
  * @param {() => string|undefined} ctx.detectGitHubRepo
@@ -581,7 +582,7 @@ async function runRoutes(ctx) {
 async function runEvals(ctx) {
   const sub = subcommand(ctx);
   if (!sub) {
-    return ctx.usage(1, "evals", "Missing subcommand. Try: evals list | status | results | model | case-output | overview | draft | approve | run | refresh-preview");
+    return ctx.usage(1, "evals", "Missing subcommand. Try: evals list | status | wait | results | model | case-output | overview | draft | approve | run | refresh-preview");
   }
   if (sub === "list") {
     const routeKey = ctx.args._[2];
@@ -602,44 +603,40 @@ async function runEvals(ctx) {
     };
     return emit(ctx, payload, () => render.renderEvalsList(body));
   }
-  if (sub === "status") {
+  if (sub === "status" || sub === "wait") {
+    const usageName = `evals ${sub}`;
     const routeKey = ctx.args._[2];
-    if (!routeKey) return ctx.usage(1, "evals status", "Missing route key.");
-    const prNumber = prOption(ctx, "evals status");
-    if (prNumber === null) {
-      // ROUTE-005: production reads the hosted-eval status, which adds the route's eval spend and polling.
-      const body = await accountRequest(ctx, customerPaths.evalsStatus(routeKey));
-      if (!body.search_status) ctx.fail(`The server returned no search status for ${routeKey} (production).`, "search_status_missing");
-      const payload = {
-        ok: true,
-        route_key: body.route_key,
-        view_id: "production",
-        label: body.label,
-        search_status: body.search_status,
-        spend_usd: body.spend_usd,
-        polling: body.polling
-      };
-      return emit(ctx, payload, () => render.renderEvalsStatus(payload, { all: ctx.args.all === true }));
+    if (!routeKey) return ctx.usage(1, usageName, "Missing route key.");
+    if (ctx.args._.length > 3) return ctx.usage(1, usageName, "Unexpected argument after route key.");
+    const wait = sub === "wait" || flagOnly(ctx, "wait", usageName);
+    if (!wait && ["timeout", "interval", "quiet", "head"].some((name) => ctx.args[name] !== undefined)) {
+      return ctx.usage(1, "evals status", "--timeout, --interval, --quiet, and --head require --wait.");
     }
-    // A PR preview context is only on the route catalog read.
-    const body = await accountRequest(ctx, customerPaths.routeCatalog(routeKey, "evals status"));
-    // A PR run that failed at setup has no preview evidence; name the failure instead of waiting.
-    const setupFailure = (Array.isArray(body.setup_failures) ? body.setup_failures : [])
-      .find((entry) => entry && entry.pr_number === prNumber);
-    if (setupFailure) {
-      // Never print a credential the server might have reflected (AUTH-012).
-      const token = accountClient(ctx).token;
-      const redact = (text) => (token ? text.split(token).join("[redacted]") : text);
-      const message = typeof setupFailure.message === "string" && setupFailure.message ? setupFailure.message : "no message";
-      const run = typeof setupFailure.github_run_url === "string" && setupFailure.github_run_url ? `\nGitHub run: ${setupFailure.github_run_url}` : "";
-      ctx.fail(redact(`PR #${prNumber} eval run failed at setup: ${message}${run}`), "pr_setup_failed");
+    for (const name of ["pr", "head", "timeout", "interval"]) {
+      if (Array.isArray(ctx.args[name])) return ctx.usage(1, usageName, `Pass --${name} only once.`);
     }
-    const viewId = `pr-${prNumber}`;
-    const view = (Array.isArray(body.view_evidence) ? body.view_evidence : []).find((entry) => entry && entry.id === viewId);
-    if (!view) ctx.fail(`No open PR #${prNumber} preview evidence on ${routeKey}.`, "view_not_found");
-    if (!view.search_status) ctx.fail(`The server returned no search status for ${routeKey} (${viewId}).`, "search_status_missing");
-    const payload = { ok: true, route_key: body.route_key, view_id: view.id, label: view.label, search_status: view.search_status };
-    return emit(ctx, payload, () => render.renderEvalsStatus(payload, { all: ctx.args.all === true }));
+    const prNumber = prOption(ctx, usageName);
+    const all = flagOnly(ctx, "all", usageName);
+    flagOnly(ctx, "json", usageName);
+    if (wait) {
+      flagOnly(ctx, "quiet", usageName);
+      return runEvalsWait(ctx, { usageName, routeKey, prNumber });
+    }
+
+    // Keep one-shot PR status on the catalog, including its setup-failure precedence.
+    const client = accountClient(ctx);
+    const spec = prNumber === null ? customerPaths.evalsStatus(routeKey) : customerPaths.routeCatalog(routeKey, usageName);
+    const body = await apiRequest({ ...client, ...spec });
+    let view = body;
+    if (prNumber !== null) {
+      const failure = Array.isArray(body.setup_failures) && body.setup_failures.find((entry) => entry?.pr_number === prNumber);
+      if (failure) ctx.fail(setupFailureMessage(failure, prNumber, client.token), "pr_setup_failed");
+      view = Array.isArray(body.view_evidence) && body.view_evidence.find((entry) => entry?.id === `pr-${prNumber}`);
+      if (!view) ctx.fail(`No open PR #${prNumber} preview evidence on ${routeKey}.`, "view_not_found");
+    }
+    const payload = buildStatusPayload(body, view, prNumber, client.token);
+    if (!payload.search_status) ctx.fail(`The server returned no search status for ${routeKey} (${payload.view_id}).`, "search_status_missing");
+    return emit(ctx, payload, () => render.renderEvalsStatus(payload, { all }));
   }
   if (sub === "run") {
     const routeKey = ctx.args._[2];
