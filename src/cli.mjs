@@ -29,7 +29,7 @@ process.stdout.on("error", (error) => {
 const OPTION_NAMES = Symbol("option names");
 // Flags that every command reads only as on or off.
 const BOOLEAN_FLAGS = new Set(["help", "json", "yes", "dry-run", "force", "overwrite-user-edits", "save-token",
-  "live-chat-completions", "skip-github-workflow", "check-default-branch", "full", "stdout", "all"]);
+  "live-chat-completions", "skip-github-workflow", "check-default-branch", "full", "stdout", "all", "wait", "quiet"]);
 const args = parseArgs(process.argv.slice(2));
 const command = args._[0] ?? "help";
 const EXECUTABLE_EVAL_PACK_FIELDS = new Set([
@@ -2196,7 +2196,7 @@ function stripUndefined(value) {
   return value;
 }
 
-function fail(message, code = "command_failed", exitCode = 1) {
+function fail(message, code = "command_failed", exitCode = 1, { lastStatus, retryAt, suppressFeedback } = {}) {
   if (command === "init" || (command === "keys" && args._[1] === "create")) {
     message = redactRuntimeKeys(message);
   }
@@ -2210,10 +2210,16 @@ function fail(message, code = "command_failed", exitCode = 1) {
     code = redactSetupKeys(code);
   }
   if (args?.json) {
-    process.stderr.write(`${JSON.stringify({ ok: false, error: { code, message } })}\n`);
+    const error = { code, message, ...(retryAt ? { retry_at: retryAt } : {}) };
+    process.stderr.write(`${JSON.stringify({ ok: false, error, last_status: lastStatus })}\n`);
   } else {
     process.stderr.write(`${message}\n`);
-    if (command !== "feedback") process.stderr.write("If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n");
+    if (!suppressFeedback && command !== "feedback") process.stderr.write("If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n");
+  }
+  // Wait commands return through their cleanup path and let piped writes drain.
+  if (lastStatus !== undefined) {
+    process.exitCode = exitCode;
+    return;
   }
   process.exit(exitCode);
 }
@@ -2330,7 +2336,9 @@ job's OIDC token, so it fails on your computer. Use capture and calibrate locall
 function usage(status, commandName = "all", message) {
   const stream = status === 0 ? process.stdout : process.stderr;
   if (status !== 0 && args?.json) {
-    stream.write(`${JSON.stringify({ ok: false, error: { code: "invalid_arguments", message: message ?? `Invalid arguments for ${commandName}.` } })}\n`);
+    const waiting = command === "evals" && (args._[1] === "wait" || (args._[1] === "status" && args.wait !== undefined));
+    const error = { code: "invalid_arguments", message: message ?? `Invalid arguments for ${commandName}.` };
+    stream.write(`${JSON.stringify({ ok: false, error, last_status: waiting ? null : undefined })}\n`);
     process.exit(status);
   }
   if (message) {

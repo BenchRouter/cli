@@ -3,6 +3,12 @@ const ACCOUNT_FLAGS = `  --account-token br_ctrl_...  Defaults to BENCHROUTER_AC
   --json                       Print machine-readable JSON.
 `;
 
+const WAIT_FLAGS = `  --head <sha>          Wait for this production or PR commit (7 to 40 hex digits).
+  --timeout <duration>  Wait up to this long (default 30m, range 1s to 6h).
+  --interval <duration> Poll at this interval (default 10s, range 2s to 60s).
+  --quiet               Hide progress and interruption messages.
+`;
+
 const ADMIN_FLAGS = `  --admin-token bradm_...      Defaults to BENCHROUTER_ADMIN_TOKEN, then private local config.
   --api-url <url>              Defaults to https://api.benchrouter.com.
   --json                       Print machine-readable JSON.
@@ -590,7 +596,8 @@ Options:
 ${ACCOUNT_FLAGS}`,
   evals: `Usage:
   benchrouter evals list <route-key>
-  benchrouter evals status <route-key> [--pr <number>] [--all]
+  benchrouter evals status <route-key> [--pr <number>] [--all] [--wait]
+  benchrouter evals wait <route-key> [--pr <number>] [--head <sha>] [--timeout <duration>] [--interval <duration>] [--all] [--quiet] [--json]
   benchrouter evals results <route-key> [--pr <number>]
   benchrouter evals model <route-key> <model-id> [--pr <number>]
   benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
@@ -626,8 +633,27 @@ ${ACCOUNT_FLAGS}`,
 
 Options:
 ${ACCOUNT_FLAGS}`,
+  "evals wait": `Usage:
+  benchrouter evals wait <route-key> [--pr <number>] [--head <sha>] [--timeout <duration>] [--interval <duration>] [--all] [--quiet] [--json]
+
+Wait for a production or PR eval decision. Use --head to exclude older results.
+Older servers cannot verify commits. Their PR previews can show an older result
+or omit the reason a first PR search stopped. Use seconds or units such as 1h30m.
+Agents with short command limits should run this in the background or set a shorter --timeout.
+
+Exit codes:
+  0  Settled, including a clean first PR awaiting workflow setup.
+  1  Blocked, invalid arguments or request failure.
+  2  Timeout, pending batch or retry beyond the deadline.
+  130  Interrupted (SIGINT).
+  143  Terminated (SIGTERM).
+
+Options:
+  --pr <number>         Select an open PR preview.
+  --all                 Include queued models.
+${WAIT_FLAGS}${ACCOUNT_FLAGS}`,
   "evals status": `Usage:
-  benchrouter evals status <route-key> [--pr <number>] [--all]
+  benchrouter evals status <route-key> [--pr <number>] [--all] [--wait]
 
 Says whether the eval search of the route's production context (or of an open PR's
 preview with --pr) is searching, done, waiting or owed a broad search, what happens
@@ -636,11 +662,13 @@ it also gives the route's eval spend and says "still running" while the search r
 By default, models queued for a later search step appear as a count. With --all,
 show their rows too.
 JSON includes all model rows and the server state and waiting reason.
+With --wait, use the same behavior and exit codes as benchrouter evals wait.
 
 Options:
   --pr <number>
   --all
-${ACCOUNT_FLAGS}`,
+  --wait                Wait for a decision. The following four flags require --wait.
+${WAIT_FLAGS}${ACCOUNT_FLAGS}`,
   "evals results": `Usage:
   benchrouter evals results <route-key> [--pr <number>]
 
@@ -986,8 +1014,8 @@ export function topLevelControlUsageLines() {
   benchrouter setup status|create|session show|approve [--json]
   benchrouter routes list [--repo owner/repo] [--json]
   benchrouter routes show|catalog|activity|startup-failures|create|pin|archive|unarchive [--json]
-  benchrouter evals list|status|results|model|case-output|overview|draft|approve|run|retry|harness-retry|refresh-preview [--json]
-  benchrouter evals status|results|model <route-key> ... --pr <number>   (an open PR's preview)
+  benchrouter evals list|status|wait|results|model|case-output|overview|draft|approve|run|retry|harness-retry|refresh-preview [--json]
+  benchrouter evals status|wait|results|model <route-key> ... --pr <number>   (an open PR's preview)
   benchrouter blocks list|unblock [--json]
   benchrouter public status|frontier [--json]
   benchrouter baseline set <route-key> --result-set <id> --model <id> [--reasoning-profile <key@revision>] [--yes]

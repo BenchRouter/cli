@@ -57,6 +57,7 @@ export async function apiRequest({
   timeoutMs = 30000,
   signal,
   retry503 = method === "GET",
+  retryTimeout = method === "GET",
   // A read whose answer must be a JSON body: an empty 2xx body is invalid JSON, not {}.
   requireBody = false
 }) {
@@ -100,7 +101,7 @@ export async function apiRequest({
     try {
       return await send();
     } catch (error) {
-      if (method !== "GET" || !error.timedOut || timeoutRetried || signal?.aborted) throw error;
+      if (!retryTimeout || !error.timedOut || timeoutRetried || signal?.aborted) throw error;
       timeoutRetried = true;
       return send();
     }
@@ -108,7 +109,7 @@ export async function apiRequest({
   let { response, text } = await sendWithTimeoutRetry();
   // Retry one short 503 wait for reads and explicitly opted-in commands (feedback).
   // Other writes are never repeated: they could take effect twice.
-  const waitMs = retry503 && response.status === 503 ? retryAfterMs(response.headers.get("retry-after")) : null;
+  const waitMs = retry503 && response.status === 503 ? parseRetryAfterMs(response.headers.get("retry-after"), { maxMs: 10000 }) : null;
   if (waitMs !== null) {
     await wait(waitMs, signal, label);
     ({ response, text } = await sendWithTimeoutRetry());
@@ -128,7 +129,7 @@ export async function apiRequest({
     });
   }
   if (parsed === null && (requireBody || text.trim().length > 0)) {
-    throw new Error(`BenchRouter ${label} returned invalid JSON.`);
+    throw Object.assign(new Error(`BenchRouter ${label} returned invalid JSON.`), { invalidJson: true });
   }
   return parsed ?? {};
 }
@@ -181,13 +182,13 @@ function errorCode(parsed) {
 }
 
 /**
- * Retry-After in milliseconds when it asks for at most 10 seconds; null otherwise (absent,
+ * Retry-After in milliseconds when it asks for at most maxMs milliseconds; null otherwise (absent,
  * malformed or too long). It takes only the two forms HTTP defines: delta-seconds ("3") and an
  * IMF-fixdate ("Sun, 06 Nov 1994 08:49:37 GMT"). Each must print back unchanged, so "+0", "0x0",
  * "1e-6", "01" and "2020-01-01" are refused.
  */
-function retryAfterMs(value) {
-  if (value === null) return null;
+export function parseRetryAfterMs(value, { maxMs = Infinity } = {}) {
+  if (typeof value !== "string") return null;
   const text = value.trim();
   const seconds = Number.parseInt(text, 10);
   let ms = null;
@@ -195,9 +196,9 @@ function retryAfterMs(value) {
     ms = seconds * 1000;
   } else {
     const date = Date.parse(text);
-    if (Number.isFinite(date) && new Date(date).toUTCString() === text) ms = date - Date.now();
+    if (text.length === 29 && Number.isFinite(date) && new Date(date).toUTCString() === text) ms = date - Date.now();
   }
-  if (ms === null || ms > 10000) return null;
+  if (ms === null || ms > maxMs) return null;
   return Math.max(0, ms);
 }
 

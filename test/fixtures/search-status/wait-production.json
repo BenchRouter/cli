@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "route_key": "example/chat",
+  "name": "chat",
+  "label": "your eval, version 1",
+  "version": "1",
+  "serving_model": "google/gemini-2.5-flash-lite",
+  "incumbent": "google/gemini-2.5-flash-lite",
+  "search_status": {
+    "state": "done_catalog_exhausted",
+    "eligible": {
+      "count": 0,
+      "target": 4
+    },
+    "waiting": null,
+    "result_set": {
+      "id": "main",
+      "decided_result_set_id": "main",
+      "stop_reason": "no_admissible_challenger",
+      "held_models": 0,
+      "reused_models": 0,
+      "measured_models": 0
+    },
+    "models": [
+      {
+        "model": "google/gemini-2.5-flash-lite",
+        "roles": [
+          "baseline",
+          "serving"
+        ],
+        "score": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "not_comparable",
+        "reason": "untested",
+        "reused": false,
+        "breaker_open_until": null
+      }
+    ],
+    "next": [],
+    "summary": "No admissible challenger left."
+  },
+  "spend_usd": 0,
+  "polling": false,
+  "head_sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}
