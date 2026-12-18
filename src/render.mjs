@@ -541,10 +541,14 @@ const OUTCOME_LABELS = {
   untested: "untested"
 };
 
+/** "$0.0130/run", as the results table writes cost. */
+function runCostText(usd) {
+  return `$${usd.toFixed(4)}/run`;
+}
+
 /**
- * EVAL-004 / MCP-001: one model's gate result in plain words. The results read's gate_reference
- * carries the reference's own latency and cost, not the effective limits (the server applies its
- * tolerance outside the response), so the CLI names no limit rather than compute one.
+ * EVAL-004 / MCP-001: one model's gate result in plain words. A rejection names its limit only
+ * when gate_reference carries the server's effective limit; the CLI never computes one.
  */
 function gateText(model, gate, incumbent, viewMetric) {
   const code = model.outcome;
@@ -555,6 +559,14 @@ function gateText(model, gate, incumbent, viewMetric) {
     ? "the baseline floor"
     : baselineModel === null ? "the baseline" : baselineModel === incumbent ? "your current model" : `the baseline (${baselineModel})`;
   switch (code) {
+    case "too_slow":
+      return Number.isFinite(gate?.effective_latency_limit_ms) && Number.isFinite(model.p95_latency_ms)
+        ? `too slow: p95 ${latencyText(model.p95_latency_ms)} against a limit of ${latencyText(gate.effective_latency_limit_ms)}`
+        : "too slow";
+    case "too_expensive":
+      return Number.isFinite(gate?.effective_cost_limit_usd) && Number.isFinite(model.run_cost_usd)
+        ? `too expensive: ${runCostText(model.run_cost_usd)} against a limit of ${runCostText(gate.effective_cost_limit_usd)}`
+        : "too expensive";
     case "eligible":
       return `eligible${model.eligible_rank ? `, rank ${model.eligible_rank}` : ""}`;
     case "low_pass_rate":
@@ -629,7 +641,7 @@ export function renderEvalsResults(body) {
       rows.push([
         model.model,
         quality,
-        metric(model.run_cost_usd, (v) => `$${v.toFixed(4)}/run`),
+        metric(model.run_cost_usd, runCostText),
         metric(model.p95_latency_ms, (v) => `p95 ${latencyText(v)}`),
         `${gateText(model, body.gate_reference, body.incumbent, body.quality_metric)}${notes.length > 0 ? ` [${notes.join(", ")}]` : ""}`
       ]);

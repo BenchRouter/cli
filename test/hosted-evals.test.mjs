@@ -127,7 +127,7 @@ test("evals results --pr lists why each unmeasured model has no result", async (
 
 // gate_reference comes from a live capture; results_state, eval and selection_rule are contract
 // item 3, which the server sends after this capture, so the test adds them.
-test("evals results labels quality, cost and speed, marks the current model and names each rejection's limit", async (t) => {
+test("evals results labels quality, cost and speed, marks the current model and names each rejection", async (t) => {
   const recorded = resultsGateReference;
   const contract = {
     ...recorded,
@@ -167,6 +167,25 @@ test("evals results labels quality, cost and speed, marks the current model and 
   const today = await runCli(["evals", "results", "timeywimey/voice-places", "--pr", "1", "--api-url", replay.url, ...token]);
   assert.equal(today.status, 0, today.stderr);
   assert.doesNotMatch(today.stdout, /still running\. These|^Eval:|How the best model/m);
+});
+
+// EVAL-004: a rejection names its limit only when gate_reference carries the server's effective
+// limit. The recorded capture has no such fields, so this case adds them and one too_expensive model.
+test("evals results names a rejection's limit when the server sends the effective limit", async (t) => {
+  const recorded = resultsGateReference;
+  const withLimits = {
+    ...recorded,
+    gate_reference: { ...recorded.gate_reference, effective_latency_limit_ms: 3281, effective_cost_limit_usd: 0.011 },
+    models: recorded.models.map((model) => model.model === "microsoft/phi-4"
+      ? { ...model, outcome: "too_expensive", eligible_rank: null, run_cost_usd: 0.013 }
+      : model)
+  };
+  const replay = await startServer(t, { "GET /v1/hosted-evals/timeywimey%2Fvoice-places/results": withLimits });
+  const human = await runCli(["evals", "results", "timeywimey/voice-places", "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const rows = human.stdout.split("\n");
+  assert.ok(rows.some((row) => row.startsWith("  openai/gpt-6-luna ") && row.endsWith("too slow: p95 21.5 s against a limit of 3.3 s")), human.stdout);
+  assert.ok(rows.some((row) => row.startsWith("  microsoft/phi-4 ") && row.endsWith("too expensive: $0.0130/run against a limit of $0.0110/run")), human.stdout);
 });
 
 test("evals case-output prints the input, the expected answer and the scorer's reason beside the output", async (t) => {
