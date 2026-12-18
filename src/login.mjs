@@ -153,7 +153,7 @@ export async function exchangeAuthorization(apiUrl, { transactionId, nonce, veri
     { nonce, code_verifier: verifier },
     signal
   ));
-  const target = await saveAccountToken(exchange.token, {
+  const target = await saveAccountToken(exchange.token, apiUrl, {
     account_id: exchange.accountId,
     account_slug: exchange.accountSlug
   });

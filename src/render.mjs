@@ -525,13 +525,7 @@ function latencyText(ms) {
   return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
 }
 
-/** "$0.00015": a small USD amount with two significant digits, as the server's gate text writes it. */
-function usdText(value) {
-  return `$${Number(value.toPrecision(2))}`;
-}
-
-// EVAL-004: as the server's src/shared/model-policy.ts and outcome-display.ts.
-const MODEL_POLICY_CEILING = 1.1;
+// EVAL-004: the outcome labels of the server's src/shared/outcome-display.ts. An unknown code prints as it is.
 const OUTCOME_LABELS = {
   baseline_cost_missing: "baseline cost missing",
   baseline_pass_rate_missing: "baseline pass rate missing",
@@ -548,8 +542,9 @@ const OUTCOME_LABELS = {
 };
 
 /**
- * EVAL-004 / MCP-001: one model's gate result in plain words, with the limit the gate used, as the
- * server's src/shared/gate-result-copy.ts words it: "too slow: p95 8.4 s against a limit of 4.4 s".
+ * EVAL-004 / MCP-001: one model's gate result in plain words. The results read's gate_reference
+ * carries the reference's own latency and cost, not the effective limits (the server applies its
+ * tolerance outside the response), so the CLI names no limit rather than compute one.
  */
 function gateText(model, gate, incumbent, viewMetric) {
   const code = model.outcome;
@@ -569,20 +564,6 @@ function gateText(model, gate, incumbent, viewMetric) {
       return model.pass_rate === 0 || model.pass_count === 0 ? "passed no case" : `below ${reference}`;
     case "critical_case_failed":
       return `failed a critical case that ${reference} passed`;
-    case "too_slow": {
-      const declared = gate?.latency_limit;
-      const tolerance = declared === "off" ? null : typeof declared === "number" ? declared : kind === "floor" ? 1 : MODEL_POLICY_CEILING;
-      const limit = tolerance !== null && Number.isFinite(gate?.latency_ms) ? gate.latency_ms * tolerance : null;
-      return Number.isFinite(model.p95_latency_ms) && limit !== null
-        ? `too slow: p95 ${latencyText(model.p95_latency_ms)} against a limit of ${latencyText(limit)}`
-        : "too slow";
-    }
-    case "too_expensive": {
-      const limit = Number.isFinite(gate?.cost_usd) ? gate.cost_usd * (kind === "floor" ? 1 : MODEL_POLICY_CEILING) : null;
-      return Number.isFinite(model.run_cost_usd) && limit !== null
-        ? `too expensive: ${usdText(model.run_cost_usd)} per run against a limit of ${usdText(limit)}`
-        : "too expensive";
-    }
     default:
       return OUTCOME_LABELS[code] ?? code;
   }
@@ -816,14 +797,10 @@ export function renderEvalsApprove(body, searchStatus = null) {
   }
   if (body.result_set_id) {
     out.push(`The search started (result set ${body.result_set_id}).`);
-  } else if (searchStatus?.waiting?.reason === "billing_required") {
-    out.push("The search did not start: the workspace has no funds.");
-    out.push("An account owner adds funds with: benchrouter billing top-up --amount 25");
-    out.push("The search starts at the next batch after that.");
-  } else if (searchStatus?.waiting?.until) {
-    out.push(`The search did not start yet. It is scheduled for ${utcMinute(searchStatus.waiting.until)}.`);
-  } else if (searchStatus?.summary) {
-    out.push(`The search did not start yet: ${searchStatus.summary}`);
+  } else if (searchStatus?.summary || searchStatus?.waiting?.reason) {
+    // A wait prints as the server words it (its summary and next steps), else its raw code.
+    const until = searchStatus.waiting?.until ? ` until ${utcMinute(searchStatus.waiting.until)}` : "";
+    out.push(`The search did not start yet: ${searchStatus.summary || searchStatus.waiting.reason}${until}`);
     for (const step of Array.isArray(searchStatus.next) ? searchStatus.next : []) out.push(`  ${step.at ? `${utcMinute(step.at)}  ` : ""}${step.text}`);
   } else {
     out.push(`The search did not start yet. To see why, run: benchrouter evals status ${route}`);

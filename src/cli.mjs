@@ -4,7 +4,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import * as readline from "node:readline/promises";
 import { isMap, isSeq } from "yaml";
-import { completeRepoSetup, redactSetupKeys, LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
+import { completeRepoSetup, redactSetupKeys, LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, SavedLoginOriginMismatch, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
 import { apiRequest, ApiError, defaultApiUrl, responseError } from "./http.mjs";
 import { findSyncedRepo, isRepoAccessStale, refreshRepoAccess, refreshFailureLine, shellQuote, waitForSyncedRepo } from "./control-helpers.mjs";
 import { isControlPlaneCommand, runControlCommand } from "./commands.mjs";
@@ -534,7 +534,12 @@ async function upgrade() {
   const autoYes = Boolean(args.yes);
 
   let credential = null;
-  try { credential = resolveAccountToken(stringArg("account-token")); } catch { credential = null; }
+  try {
+    credential = resolveAccountToken(stringArg("account-token"), apiUrl);
+  } catch (error) {
+    if (error instanceof SavedLoginOriginMismatch) fail(error.message);
+    credential = null;
+  }
   if (!credential?.token) {
     fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, then run upgrade again.`);
   }
@@ -1239,7 +1244,15 @@ function printDoctorReport(stream, { passed, skipped, needed, notes, failures })
 // not a production-eligibility gate.
 async function checkReadinessForDoctor({ apiUrl, repoFullName, routeKey, failures, passed, notes }) {
   let credential = null;
-  try { credential = resolveAccountToken(stringArg("account-token")); } catch { credential = null; }
+  try {
+    credential = resolveAccountToken(stringArg("account-token"), apiUrl);
+  } catch (error) {
+    if (error instanceof SavedLoginOriginMismatch) {
+      failures.push(`production readiness: ${error.message}`);
+      return;
+    }
+    credential = null;
+  }
   if (!credential) {
     failures.push(`production readiness: not checked without a login; run \`${LOGIN_COMMAND}\``);
     return;
@@ -1299,11 +1312,13 @@ async function checkManifestForDoctor({ root, apiUrl, repoFullName, selectedRout
   }
   let credential;
   try {
-    credential = resolveAccountToken(stringArg("account-token"))
+    credential = resolveAccountToken(stringArg("account-token"), apiUrl)
       || (repoFullName || stringArg("setup-key") || process.env.BENCHROUTER_SETUP_KEY?.trim()
         ? resolveRepoToken(repoFullName, stringArg("setup-key"), apiUrl) : null);
-  } catch {
-    failures.push("manifest check: could not read a valid credential; run benchrouter login or use the repo's setup key");
+  } catch (error) {
+    failures.push(error instanceof SavedLoginOriginMismatch
+      ? `manifest check: ${error.message}`
+      : `manifest check: could not read a valid credential; run \`${LOGIN_COMMAND}\` or use the repo's setup key`);
     return;
   }
   if (!credential) {
@@ -1348,7 +1363,7 @@ async function checkManifestForDoctor({ root, apiUrl, repoFullName, selectedRout
     }
   } catch (error) {
     if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-      failures.push("manifest check: this credential cannot check this repo; run benchrouter login or use the repo's setup key");
+      failures.push(`manifest check: this credential cannot check this repo; run \`${LOGIN_COMMAND}\` or use the repo's setup key`);
     } else if (error instanceof ApiError && error.status === 422 && error.code === "manifest_yaml_invalid") {
       failures.push(`manifest check: HTTP 422 (manifest_yaml_invalid): .benchrouter/benchrouter.yml is not valid YAML${yamlErrorLine(manifest)}`);
     } else if (error instanceof ApiError && error.status === 422 && MANIFEST_FIELD_ERRORS.has(error.code)) {

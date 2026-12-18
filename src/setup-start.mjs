@@ -8,6 +8,7 @@ import {
   DEFAULT_API_URL,
   readPendingLogin,
   resolveAccountToken,
+  SavedLoginOriginMismatch,
   savePendingLogin
 } from "./config.mjs";
 import { apiRequest, ApiError, defaultApiUrl } from "./http.mjs";
@@ -47,7 +48,14 @@ export async function runSetupStart(ctx) {
 
 /** The saved login's account name, or null with no login (or a saved login the server no longer accepts). */
 async function signedInAccount(ctx, apiUrl) {
-  const credential = resolveAccountToken(ctx.stringArg("account-token"));
+  let credential;
+  try {
+    credential = resolveAccountToken(ctx.stringArg("account-token"), apiUrl);
+  } catch (error) {
+    // The saved login is for another API origin: sign in for this one.
+    if (error instanceof SavedLoginOriginMismatch) return null;
+    throw error;
+  }
   if (!credential) return null;
   try {
     const self = await apiRequest({ apiUrl, token: credential.token, ...customerPaths.accountSelf(), label: "login check" });

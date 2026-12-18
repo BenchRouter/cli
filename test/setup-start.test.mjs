@@ -151,6 +151,38 @@ test("setup starts a new approval when the saved one expired or the server no lo
   assert.equal(server.state.exchanges, 0);
 });
 
+test("a login saved for one API origin is never sent to another", async (t) => {
+  const configDir = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-"));
+  t.after(() => rm(configDir, { recursive: true, force: true }));
+  const env = { BENCHROUTER_CONFIG_DIR: configDir };
+  const origin = await authServer(t);
+  origin.state.status = "approved";
+  await runCli(["setup", "--no-open", "--api-url", origin.url], env);
+  assert.equal(await runCli(["setup", "--no-open", "--api-url", origin.url], env).then((r) => r.status), 0);
+  assert.equal(JSON.parse(await readFile(path.join(configDir, "account.json"), "utf8")).api_origin, origin.url);
+
+  const seen = [];
+  const other = createServer((request, response) => {
+    seen.push(request.headers.authorization ?? null);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(JSON.stringify({ ok: true, api_keys: [] }));
+  });
+  await new Promise((resolve) => other.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => other.close(resolve)));
+  const otherUrl = baseUrl(other);
+
+  const refused = await runCli(["keys", "list", "--api-url", otherUrl], env);
+  assert.equal(refused.status, 1);
+  assert.equal(refused.stderr.split("\n")[0],
+    `The saved login is for ${origin.url}. Sign in for ${otherUrl} with \`npx --yes benchrouter@latest setup --api-url ${otherUrl}\`.`);
+  // A login saved before origins were recorded was made for production and is valid only there.
+  await writeFile(path.join(configDir, "account.json"), JSON.stringify({ token: controlToken }), { mode: 0o600 });
+  const legacy = await runCli(["evals", "results", "a/b", "--api-url", otherUrl], env);
+  assert.equal(legacy.status, 1);
+  assert.match(legacy.stderr, /^The saved login is for https:\/\/api\.benchrouter\.com\. Sign in for /);
+  assert.equal(seen.length, 0);
+});
+
 test("setup names the blocked network in one line", async (t) => {
   const configDir = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-"));
   t.after(() => rm(configDir, { recursive: true, force: true }));

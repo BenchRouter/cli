@@ -82,7 +82,14 @@ export function resolveRepoToken(repoFullName, explicitToken, apiUrl = DEFAULT_A
   };
 }
 
-export const LOGIN_COMMAND = "npx --yes benchrouter@latest login";
+export const LOGIN_COMMAND = "npx --yes benchrouter@latest setup";
+
+/** The saved login belongs to another API origin; its token is never sent to this one. */
+export class SavedLoginOriginMismatch extends Error {}
+
+function apiOrigin(apiUrl) {
+  return new URL(apiUrl).origin;
+}
 
 /**
  * The credential for init and the repo reads (status, frontier, failures, explain). The CLI
@@ -94,9 +101,16 @@ export const LOGIN_COMMAND = "npx --yes benchrouter@latest login";
  */
 export function resolveRepoCredential(repoFullName, { setupKey, accountToken, apiUrl, forInit = false } = {}) {
   if (setupKey?.trim()) return { ...resolveRepoToken(repoFullName, setupKey), kind: "setup" };
-  if (accountToken?.trim()) return { ...resolveAccountToken(accountToken), kind: "account" };
+  if (accountToken?.trim()) return { ...resolveAccountToken(accountToken, apiUrl), kind: "account" };
   if (process.env.BENCHROUTER_SETUP_KEY?.trim()) return { ...resolveRepoToken(repoFullName), kind: "setup" };
-  const account = resolveAccountToken();
+  let account = null;
+  let mismatch = null;
+  try {
+    account = resolveAccountToken(undefined, apiUrl);
+  } catch (error) {
+    if (!(error instanceof SavedLoginOriginMismatch)) throw error;
+    mismatch = error;
+  }
   if (account && !forInit) return { ...account, kind: "account" };
   let saved;
   try {
@@ -105,6 +119,7 @@ export function resolveRepoCredential(repoFullName, { setupKey, accountToken, ap
     if (!account) throw error;
   }
   if (account && !(Date.parse(saved?.pendingInitUntil) > Date.now())) return { ...account, kind: "account" };
+  if (!saved && mismatch) throw mismatch;
   return saved ? { ...saved, kind: "setup" } : null;
 }
 
@@ -122,14 +137,19 @@ export function completeRepoSetup(repoFullName, token, apiUrl) {
   }
 }
 
-/** Owner-only local account control token (br_ctrl_). Never stores runtime keys. */
-export async function saveAccountToken(token, meta = {}) {
+/**
+ * Owner-only local account token (br_ctrl_), bound to the API origin it was issued for. Never
+ * stores API keys.
+ */
+export async function saveAccountToken(token, apiUrl, meta = {}) {
   assertAccountToken(token);
+  const origin = apiOrigin(apiUrl);
   const target = accountTokenPath();
   await mkdir(path.dirname(target), { recursive: true, mode: OWNER_DIR_MODE });
   chmodSync(path.dirname(target), OWNER_DIR_MODE);
   writeOwnerJson(target, {
     token,
+    api_origin: origin,
     saved_at: new Date().toISOString(),
     ...(typeof meta.account_id === "string" ? { account_id: meta.account_id } : {}),
     ...(typeof meta.account_slug === "string" ? { account_slug: meta.account_slug } : {})
@@ -179,11 +199,13 @@ export function clearPendingLogin() {
 }
 
 /**
- * Resolve account control-plane credential.
+ * Resolve account control-plane credential for a request to `apiUrl`.
  * Order: --account-token, BENCHROUTER_ACCOUNT_TOKEN, mode-0600 local config.
- * Never accepts runtime, repo-read, admin, or upgrade tokens.
+ * The saved login serves only the API origin it was saved for; a login saved with no origin was
+ * made for the default production origin. Any other origin throws SavedLoginOriginMismatch, so
+ * the token never reaches that host. Never accepts runtime, repo-read, admin, or upgrade tokens.
  */
-export function resolveAccountToken(explicitToken) {
+export function resolveAccountToken(explicitToken, apiUrl) {
   const environmentToken = process.env.BENCHROUTER_ACCOUNT_TOKEN?.trim();
   const candidate = explicitToken?.trim() || environmentToken;
   if (candidate) {
@@ -196,6 +218,13 @@ export function resolveAccountToken(explicitToken) {
   }
   const parsed = readJsonFile(target, "Stored BenchRouter account credentials are not valid JSON");
   assertAccountToken(parsed?.token);
+  const savedOrigin = typeof parsed.api_origin === "string" ? parsed.api_origin : apiOrigin(DEFAULT_API_URL);
+  const requestOrigin = apiOrigin(apiUrl);
+  if (savedOrigin !== requestOrigin) {
+    throw new SavedLoginOriginMismatch(
+      `The saved login is for ${savedOrigin}. Sign in for ${requestOrigin} with \`${LOGIN_COMMAND}${requestOrigin === apiOrigin(DEFAULT_API_URL) ? "" : ` --api-url ${apiUrl}`}\`.`
+    );
+  }
   return {
     token: parsed.token,
     source: "config",

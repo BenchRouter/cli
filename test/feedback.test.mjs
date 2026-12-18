@@ -58,7 +58,7 @@ for (const source of ["argument", "environment", "saved"]) test(`feedback accept
 test("feedback uses a saved account login without a repository or workflow", { timeout: 4900 }, async (t) => {
   const root = await target(t);
   const server = await replay(t);
-  const saved = await run(root, ["account", "token", "save", "--account-token", account]);
+  const saved = await run(root, ["account", "token", "save", "--account-token", account, "--api-url", server.url]);
   assert.equal(saved.status, 0, saved.stderr);
   const result = await run(root, ["feedback", "A question", "--api-url", server.url]);
   assert.equal(result.status, 0, result.stderr);
@@ -83,7 +83,7 @@ for (const flag of ["--account-token", "--setup-key"]) test(`feedback refuses wr
   for (const token of ["br_live_wrong_scope", "br_test_wrong_scope", "bradm_wrong_scope", "br_mcp_wrong_scope"]) {
     const result = await run(root, ["feedback", "A question", flag, token, "--api-url", server.url]);
     assert.equal(result.status, 1);
-    assert.ok(result.stderr.includes("benchrouter login"));
+    assert.ok(result.stderr.includes("benchrouter@latest setup"));
     assert.ok(!result.stderr.includes(token));
     assert.ok(!result.stderr.includes(hint));
   }
@@ -93,7 +93,7 @@ for (const flag of ["--account-token", "--setup-key"]) test(`feedback refuses wr
 const errors = [
   [400, { error: { code: "invalid_feedback", field: "context.command", message: "REMOTE_SECRET" } }, "Invalid feedback field: context.command"],
   [400, { error: { code: "invalid_feedback", field: "REMOTE_SECRET" } }, "Invalid feedback. Check"],
-  ...["auth_required", "control_token_invalid", "control_token_expired"].map((code) => [401, { error: { code, message: "REMOTE_SECRET" } }, "Run benchrouter login"]),
+  ...["auth_required", "control_token_invalid", "control_token_expired"].map((code) => [401, { error: { code, message: "REMOTE_SECRET" } }, "Run `npx --yes benchrouter@latest setup`"]),
   ...["read_token_invalid", "read_scope_expired"].map((code) => [401, { error: code }, "setup key is invalid or expired"]),
   [403, { error: { code: "access_changed", message: "REMOTE_SECRET" } }, "access changed"],
   [413, { error: { code: "payload_too_large", message: "REMOTE_SECRET" } }, "exceeds 64 KiB"],

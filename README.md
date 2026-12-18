@@ -542,7 +542,9 @@ never appears in the URL, browser storage, terminal output, or logs.
 Account commands authenticate with a `br_ctrl_` account token
 (`--account-token`, then `BENCHROUTER_ACCOUNT_TOKEN`, then private local
 config). A command that needs it and finds none prints
-"Not signed in. Run `npx --yes benchrouter@latest login`". Proposal/admin
+"Not signed in. Run `npx --yes benchrouter@latest setup`". The saved login
+works only for the API origin it was made for; a login saved before the CLI
+recorded origins counts as made for `https://api.benchrouter.com`. Proposal/admin
 commands use a `bradm_` admin token (`--admin-token`, then
 `BENCHROUTER_ADMIN_TOKEN`, then private local config). `init` and the repo-read
 commands use the account login, or a repository setup key when one is passed.

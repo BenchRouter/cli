@@ -81,8 +81,9 @@ export function refreshFailureLine(error) {
 }
 
 export function accountClient(ctx) {
-  const credential = requireAccountCredential(ctx.stringArg("account-token"));
-  return { apiUrl: defaultApiUrl(ctx.stringArg("api-url")), token: credential.token };
+  const apiUrl = defaultApiUrl(ctx.stringArg("api-url"));
+  const credential = requireAccountCredential(ctx.stringArg("account-token"), apiUrl);
+  return { apiUrl, token: credential.token };
 }
 
 export function adminClient(ctx) {

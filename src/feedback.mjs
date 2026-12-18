@@ -1,4 +1,4 @@
-import { LOGIN_COMMAND, resolveAccountToken, resolveRepoToken } from "./config.mjs";
+import { LOGIN_COMMAND, resolveAccountToken, resolveRepoToken, SavedLoginOriginMismatch } from "./config.mjs";
 import { apiRequest, ApiError, defaultApiUrl } from "./http.mjs";
 import { CLI_VERSION } from "./version.mjs";
 import { readKitVersion } from "./generated-kit.mjs";
@@ -36,12 +36,13 @@ export async function runFeedback(ctx) {
   const apiUrl = defaultApiUrl(ctx.stringArg("api-url"));
   let credential;
   try {
-    credential = resolveAccountToken(ctx.stringArg("account-token"));
+    credential = resolveAccountToken(ctx.stringArg("account-token"), apiUrl);
     if (!credential && (repo || ctx.stringArg("setup-key") || process.env.BENCHROUTER_SETUP_KEY?.trim())) {
       credential = resolveRepoToken(repo, ctx.stringArg("setup-key"), apiUrl);
     }
-  } catch {
-    return ctx.fail("Feedback requires an account login or a repository setup key. Run benchrouter login or supply --setup-key.", "auth_required");
+  } catch (error) {
+    if (error instanceof SavedLoginOriginMismatch) return ctx.fail(error.message, "auth_required");
+    return ctx.fail(`Feedback requires an account login or a repository setup key. Run \`${LOGIN_COMMAND}\` or supply --setup-key.`, "auth_required");
   }
   if (!credential) return ctx.fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, or supply a repository setup key with --setup-key.`, "auth_required");
   try {
@@ -59,15 +60,15 @@ export async function runFeedback(ctx) {
     if (!(error instanceof ApiError)) return ctx.fail("BenchRouter feedback request failed. Retry in a minute.", "feedback_request_failed");
     const { status, code } = error;
     if (code === "read_token_invalid" || code === "read_scope_expired") {
-      return ctx.fail("The repository setup key is invalid or expired. Run benchrouter login or supply a current --setup-key.", code);
+      return ctx.fail(`The repository setup key is invalid or expired. Run \`${LOGIN_COMMAND}\` or supply a current --setup-key.`, code);
     }
     if (status === 400) {
       const field = error.body?.error?.field;
       const knownField = typeof field === "string" && (FIELDS.has(field) || (field.startsWith("context.") && FIELDS.has(field.slice(8))));
       return ctx.fail(knownField ? `Invalid feedback field: ${field}. Check its value.` : "Invalid feedback. Check the message and context fields.", "invalid_feedback");
     }
-    if (status === 401) return ctx.fail("Your account login is missing, invalid, or expired. Run benchrouter login.", AUTH_CODES.has(code) ? code : "auth_required");
-    if (status === 403) return ctx.fail("Your BenchRouter access changed. Run benchrouter login to refresh access.", "access_changed");
+    if (status === 401) return ctx.fail(`Your account login is missing, invalid, or expired. Run \`${LOGIN_COMMAND}\`.`, AUTH_CODES.has(code) ? code : "auth_required");
+    if (status === 403) return ctx.fail(`Your BenchRouter access changed. Run \`${LOGIN_COMMAND}\` to refresh access.`, "access_changed");
     if (status === 413) return ctx.fail("Feedback exceeds 64 KiB. Shorten the message or context.", "payload_too_large");
     if (status === 429) return ctx.fail(`Feedback limit reached (20 per person per 24 hours). ${retryHint(error.retryAfter)}`, "feedback_limit_reached");
     if (status === 503) return ctx.fail("BenchRouter feedback is temporarily unavailable. Retry in a minute.", "temporarily_unavailable");

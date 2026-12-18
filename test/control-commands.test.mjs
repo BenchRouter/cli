@@ -57,9 +57,9 @@ test("account and admin token resolve order reject wrong scopes", async (t) => {
   assert.equal(resolveAccountToken(), null);
   assert.equal(resolveAdminToken(), null);
 
-  const accountPath = await saveAccountToken("br_ctrl_owner_only");
+  const accountPath = await saveAccountToken("br_ctrl_owner_only", "https://api.benchrouter.com");
   const adminPath = await saveAdminToken("bradm_owner_only");
-  assert.equal(resolveAccountToken().source, "config");
+  assert.equal(resolveAccountToken(undefined, "https://api.benchrouter.com").source, "config");
   assert.equal(resolveAdminToken().source, "config");
   assert.equal((await stat(accountPath)).mode & 0o777, 0o600);
   assert.equal((await stat(adminPath)).mode & 0o777, 0o600);
@@ -77,10 +77,10 @@ test("owner-only config rewrite forces mode 0600 over a permissive file", async 
   t.after(() => delete process.env.BENCHROUTER_CONFIG_DIR);
 
   const { saveAccountToken, assertOwnerFileMode } = await import("../src/config.mjs");
-  const target = await saveAccountToken("br_ctrl_first");
+  const target = await saveAccountToken("br_ctrl_first", "https://api.benchrouter.com");
   chmodSync(target, 0o644);
   assert.equal((await stat(target)).mode & 0o777, 0o644);
-  await saveAccountToken("br_ctrl_second");
+  await saveAccountToken("br_ctrl_second", "https://api.benchrouter.com");
   assert.equal(assertOwnerFileMode(target), 0o600);
   assert.equal(JSON.parse(await readFile(target, "utf8")).token, "br_ctrl_second");
 });

@@ -16,7 +16,7 @@ import {
   subcommand,
   unknown
 } from "./control-helpers.mjs";
-import { apiRequest, ApiError } from "./http.mjs";
+import { apiRequest, ApiError, defaultApiUrl } from "./http.mjs";
 import * as render from "./render.mjs";
 import { resolveControlUsageName } from "./usage-text.mjs";
 import { runLogin } from "./login.mjs";
@@ -147,7 +147,7 @@ async function runAccount(ctx) {
     if (ctx.args._[2] !== "save") return unknown(ctx, "account token", ctx.args._[2]);
     const token = ctx.stringArg("account-token") ?? process.env.BENCHROUTER_ACCOUNT_TOKEN;
     if (!token) return ctx.usage(1, "account token save", "Pass --account-token or set BENCHROUTER_ACCOUNT_TOKEN.");
-    const target = await saveAccountToken(token);
+    const target = await saveAccountToken(token, defaultApiUrl(ctx.stringArg("api-url")));
     process.stdout.write(`Saved account token in ${target}.\n`);
     return;
   }
