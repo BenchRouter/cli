@@ -22,3 +22,10 @@ quality, one other measured model and one unmeasured model of 124, and 2 of 74 u
 
 `draft-group-required.json` records the HTTP 400 from
 `POST /v1/hosted-evals/drafts` on api.benchrouter.com with both group fields omitted.
+
+`results-gate-reference.json` is a real
+`GET /v1/hosted-evals/timeywimey%2Fvoice-places/results` response, captured from
+api.benchrouter.com on 2026-12-18. It keeps `gate_reference`, four eligible models, one too-slow
+model, the incumbent (the baseline), one model below it and one unmeasured model of 136, and the
+first two rows of `search_status.models`. The server did not yet send `results_state`, `eval` and
+`selection_rule`; the test adds them in the contract's form.

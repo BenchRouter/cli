@@ -137,6 +137,47 @@ export async function saveAccountToken(token, meta = {}) {
   return target;
 }
 
+function pendingLoginPath() {
+  return path.join(benchRouterConfigDir(), "login-pending.json");
+}
+
+/**
+ * AUTH-006: the browser approval that `benchrouter setup` started and has not exchanged yet, with
+ * its nonce and PKCE verifier. Owner-only, like the account token, so a second `setup` run can
+ * finish the same approval.
+ */
+export async function savePendingLogin(pending) {
+  const target = pendingLoginPath();
+  await mkdir(path.dirname(target), { recursive: true, mode: OWNER_DIR_MODE });
+  chmodSync(path.dirname(target), OWNER_DIR_MODE);
+  writeOwnerJson(target, { ...pending, saved_at: new Date().toISOString() });
+  return target;
+}
+
+/** The saved pending approval for this API URL, or null when there is none or it is unreadable. */
+export function readPendingLogin(apiUrl) {
+  const target = pendingLoginPath();
+  if (!existsSync(target)) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(target, "utf8"));
+  } catch (error) {
+    if (error?.code) throw error;
+    return null;
+  }
+  const fields = ["api_url", "transaction_id", "authorize_url", "expires_at", "nonce", "code_verifier"];
+  if (!parsed || fields.some((field) => typeof parsed[field] !== "string" || parsed[field] === "")) return null;
+  return parsed.api_url === apiUrl ? parsed : null;
+}
+
+export function clearPendingLogin() {
+  try {
+    unlinkSync(pendingLoginPath());
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+}
+
 /**
  * Resolve account control-plane credential.
  * Order: --account-token, BENCHROUTER_ACCOUNT_TOKEN, mode-0600 local config.
@@ -242,7 +283,7 @@ function assertRepoToken(token) {
 export function assertAccountToken(token) {
   const value = requireNonEmptyToken(token, "Account access requires a br_ctrl_ account token.");
   rejectWrongScope(value, {
-    runtime: "Runtime API keys cannot authorize control-plane commands. Use a br_ctrl_ account token.",
+    runtime: "API keys (br_live_) cannot authorize control-plane commands. Use a br_ctrl_ account token.",
     setup: "Repo setup/read tokens cannot authorize account commands. Use a br_ctrl_ account token.",
     upgrade: "Upgrade tokens cannot authorize account commands. Use a br_ctrl_ account token.",
     admin: "Admin tokens cannot authorize account commands. Use a br_ctrl_ account token."
@@ -255,9 +296,9 @@ export function assertAccountToken(token) {
 export function assertAdminToken(token) {
   const value = requireNonEmptyToken(token, "Admin access requires a bradm_ admin token.");
   rejectWrongScope(value, {
-    runtime: "Runtime API keys cannot authorize admin commands. Use a bradm_ admin token.",
+    runtime: "API keys (br_live_) cannot authorize admin commands. Use a bradm_ admin token.",
     setup: "Repo setup/read tokens cannot authorize admin commands. Use a bradm_ admin token.",
-    account: "Account control tokens cannot authorize admin commands. Use a bradm_ admin token.",
+    account: "Account tokens cannot authorize admin commands. Use a bradm_ admin token.",
     upgrade: "Upgrade tokens cannot authorize admin commands. Use a bradm_ admin token."
   });
   if (!value.startsWith(ADMIN_TOKEN_PREFIX)) {

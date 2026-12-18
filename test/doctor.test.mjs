@@ -809,7 +809,7 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.stdout.includes("br_live_runtime_fixture_for_cli_tests"));
   assert.ok(!result.stderr.includes("br_live_runtime_fixture_for_cli_tests"));
-  assert.ok(result.stdout.includes("Runtime key br_live_runtime_… saved to .benchrouter/runtime-key."));
+  assert.ok(result.stdout.includes("API key br_live_runtime_… saved to .benchrouter/runtime-key."));
   assert.ok(result.stdout.includes("gh secret set OPENAI_API_KEY < .benchrouter/runtime-key"));
   assert.ok(result.stdout.includes("vercel env add OPENAI_API_KEY production --sensitive < .benchrouter/runtime-key"));
   assert.ok(result.stdout.includes("fly secrets import"));
@@ -1571,7 +1571,7 @@ test("init completes evaluation files when its runtime key was already provision
   );
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Runtime key already issued.*Reuse the stored product key/);
+  assert.match(result.stdout, /API key already issued.*Reuse the stored API key/);
   assert.match(result.stdout, /Do not restart setup to recover a key/);
   assert.equal(existsSync(path.join(root, ".benchrouter/README.md")), true);
   assert.equal(setupServer.requests.length, 2);

@@ -27,6 +27,8 @@ export const CONTROL_COMMAND_FLAGS = {
   "repos list": ACCOUNT,
   "repos refresh": ACCOUNT,
   "groups list": ACCOUNT,
+  setup: ["help", "account-token", "api-url", "no-open"],
+  guide: ["help", "api-url"],
   "setup status": [...ACCOUNT, "repo"],
   "setup create": [...ACCOUNT_WRITE, "repo", "repository-id", "installation-id", "intent"],
   "setup session": [...ACCOUNT, "session-id"],

@@ -86,7 +86,7 @@ export function renderAccountShow(body) {
     out.push(`Savings: $${formatUsd(body.savings?.total_usd)}; $${formatUsd(body.savings?.last_30d_usd)} in the last 30 days`);
     if (body.auto_reload) out.push(autoReloadLine(body.auto_reload));
     const keys = Array.isArray(body.api_keys) ? body.api_keys : [];
-    out.push(keys.length > 0 ? "Endpoint keys:" : "Endpoint keys: none");
+    out.push(keys.length > 0 ? "API keys:" : "API keys: none");
     for (const key of keys) {
       out.push(
         `  ${key.prefix}…  ${key.name}  ${key.product_label ?? key.product_id ?? "-"}  last used ${utcMinute(key.last_used_at)}` +
@@ -220,7 +220,7 @@ export function renderApiKeysList(keys) {
 export function renderApiKeyRevoke(body, keyId) {
   const key = body.api_key ?? {};
   printLines([
-    `Revoked runtime API key ${key.id ?? keyId}${key.name ? ` (${key.name})` : ""}.`,
+    `Revoked API key ${key.id ?? keyId}${key.name ? ` (${key.name})` : ""}.`,
     `Prefix: ${key.prefix ?? "unknown"}`,
     `Revoked at: ${key.revoked_at ?? "unknown"}`,
     "Any application still using that key now fails authentication."
@@ -520,17 +520,105 @@ export function renderEvalsStatus(payload, { all = false } = {}) {
   process.stdout.write(`${out.join("\n")}\n`);
 }
 
-/** EVAL-016: `benchrouter evals results`. Lists the measured models; the JSON output has every model. */
+/** "8.4 s" or "640 ms", as the server's gate text writes latency. */
+function latencyText(ms) {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+}
+
+/** "$0.00015": a small USD amount with two significant digits, as the server's gate text writes it. */
+function usdText(value) {
+  return `$${Number(value.toPrecision(2))}`;
+}
+
+// EVAL-004: as the server's src/shared/model-policy.ts and outcome-display.ts.
+const MODEL_POLICY_CEILING = 1.1;
+const OUTCOME_LABELS = {
+  baseline_cost_missing: "baseline cost missing",
+  baseline_pass_rate_missing: "baseline pass rate missing",
+  baseline: "baseline",
+  critical_case_failed: "critical case failed",
+  eligible: "eligible",
+  incomplete: "incomplete",
+  last_failed: "last failed",
+  low_pass_rate: "below baseline",
+  stale: "stale",
+  too_expensive: "too expensive",
+  too_slow: "too slow",
+  untested: "untested"
+};
+
+/**
+ * EVAL-004 / MCP-001: one model's gate result in plain words, with the limit the gate used, as the
+ * server's src/shared/gate-result-copy.ts words it: "too slow: p95 8.4 s against a limit of 4.4 s".
+ */
+function gateText(model, gate, incumbent, viewMetric) {
+  const code = model.outcome;
+  if (typeof code !== "string" || code === "") return "not compared yet";
+  const kind = gate?.kind ?? "baseline";
+  const baselineModel = gate?.baseline_model ?? null;
+  const reference = kind === "floor"
+    ? "the baseline floor"
+    : baselineModel === null ? "the baseline" : baselineModel === incumbent ? "your current model" : `the baseline (${baselineModel})`;
+  switch (code) {
+    case "eligible":
+      return `eligible${model.eligible_rank ? `, rank ${model.eligible_rank}` : ""}`;
+    case "low_pass_rate":
+      if (isGradedMetric(model.quality_metric ?? viewMetric) && Number.isFinite(model.quality_score)) {
+        return model.quality_score === 0 ? "scored 0 on every case" : `below ${reference}`;
+      }
+      return model.pass_rate === 0 || model.pass_count === 0 ? "passed no case" : `below ${reference}`;
+    case "critical_case_failed":
+      return `failed a critical case that ${reference} passed`;
+    case "too_slow": {
+      const declared = gate?.latency_limit;
+      const tolerance = declared === "off" ? null : typeof declared === "number" ? declared : kind === "floor" ? 1 : MODEL_POLICY_CEILING;
+      const limit = tolerance !== null && Number.isFinite(gate?.latency_ms) ? gate.latency_ms * tolerance : null;
+      return Number.isFinite(model.p95_latency_ms) && limit !== null
+        ? `too slow: p95 ${latencyText(model.p95_latency_ms)} against a limit of ${latencyText(limit)}`
+        : "too slow";
+    }
+    case "too_expensive": {
+      const limit = Number.isFinite(gate?.cost_usd) ? gate.cost_usd * (kind === "floor" ? 1 : MODEL_POLICY_CEILING) : null;
+      return Number.isFinite(model.run_cost_usd) && limit !== null
+        ? `too expensive: ${usdText(model.run_cost_usd)} per run against a limit of ${usdText(limit)}`
+        : "too expensive";
+    }
+    default:
+      return OUTCOME_LABELS[code] ?? code;
+  }
+}
+
+/** Rows as aligned columns, two spaces apart. */
+function tableLines(rows, indent = "  ") {
+  const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
+  return rows.map((row) => indent + row.map((cell, column) => column === row.length - 1 ? cell : cell.padEnd(widths[column])).join("  ").trimEnd());
+}
+
+/**
+ * EVAL-016: `benchrouter evals results`. One row per measured model under a Quality, Cost and
+ * Speed header, the user's current model marked, and each rejection with its limit. The JSON
+ * output has every model as the server sent it.
+ */
 export function renderEvalsResults(body) {
   const out = [`${body.route_key} · ${body.label}`];
   if (body.view_id) out.push(`View: ${body.view_id === "production" ? "production" : `${body.view_id} (pull request preview)`}`);
   out.push(...searchLines(body));
+  if (body.results_state === "interim") out.push("The search is still running. These are the results so far.");
+  const evalInfo = body.eval;
+  if (evalInfo && typeof evalInfo.summary === "string" && evalInfo.summary !== "") {
+    const cases = Number.isInteger(evalInfo.cases) ? `${evalInfo.cases} ${evalInfo.cases === 1 ? "case" : "cases"}` : null;
+    const scorer = typeof evalInfo.scorer === "string" && evalInfo.scorer !== "" ? `scorer ${evalInfo.scorer}` : null;
+    const head = [cases, scorer].filter(Boolean).join(", ");
+    out.push(`Eval: ${head ? `${head}. ` : ""}${evalInfo.summary}`);
+  }
+  if (typeof body.selection_rule === "string" && body.selection_rule !== "") out.push(`How the best model is chosen: ${body.selection_rule}`);
   if (body.current_version && body.version !== body.current_version) {
     out.push(`These results measured ${body.version ?? "no version"}; version ${body.current_version} is being measured.`);
   }
-  out.push(`Serving: ${body.serving_model ?? "none"}; original model ${body.incumbent ?? "none"}`);
+  out.push(`Serving: ${body.serving_model ?? "none"}; your current model ${body.incumbent ?? "none"}`);
   if (body.pending_baseline?.message) out.push(body.pending_baseline.message);
   out.push(`Best available: ${body.best_available ?? "none yet"}`);
+  if (body.incumbent && body.best_available === body.incumbent) out.push("Your current model is still the best choice.");
   const chain = Array.isArray(body.chain) ? body.chain : [];
   if (chain.length > 0) out.push(`Chain: ${chain.join(" > ")}`);
   if (body.quality_tie?.message) out.push(body.quality_tie.message);
@@ -538,29 +626,34 @@ export function renderEvalsResults(body) {
   const measured = models.filter((model) => model.pass_rate !== null);
   if (measured.length > 0) {
     out.push("Models:");
-    const width = Math.max(...measured.map((model) => model.model.length));
+    const rows = [["Model", "Quality", "Cost", "Speed", "Result"]];
     for (const model of measured) {
-      const notes = [
-        model.role !== model.outcome ? model.role : null,
-        model.measured_version && model.measured_version !== body.version ? `measured ${model.measured_version}` : null
-      ].filter(Boolean);
       const graded = gradedResultParts({
         metric: isGradedMetric(model.quality_metric) ? model.quality_metric : body.quality_metric,
         score: model.quality_score,
         passCount: model.pass_count,
         cases: model.cases
       });
-      out.push(
-        `  ${model.model.padEnd(width)}  ` +
-        (graded
-          ? graded.join("  ")
-          : `pass ${model.pass_count ?? "-"}/${model.cases ?? "-"} (${metric(model.pass_rate, (v) => v.toFixed(3))})` +
-            // The ranking uses quality_score: the mean case score, else the pass rate. Shown only when it differs.
-            (typeof model.quality_score === "number" && model.quality_score !== model.pass_rate ? `  quality ${model.quality_score.toFixed(3)}` : "")) +
-        `  cost ${metric(model.run_cost_usd, (v) => `$${v.toFixed(4)}`)}  p95 ${metric(model.p95_latency_ms, (v) => `${Math.round(v)}ms`)}` +
-        `  ${model.outcome ?? "-"}${model.eligible_rank ? ` #${model.eligible_rank}` : ""}${notes.length > 0 ? ` [${notes.join(", ")}]` : ""}`
-      );
+      const quality = graded
+        ? graded.join(", ")
+        : Number.isFinite(model.pass_count) && Number.isFinite(model.cases)
+          ? `${model.pass_count}/${model.cases} passed`
+          : `${Math.round(model.pass_rate * 100)}% passed`;
+      const notes = [
+        model.model === body.incumbent ? "your current model" : null,
+        model.model === body.serving_model && model.model !== body.incumbent ? "serving" : null,
+        model.role && model.role !== model.outcome && model.role !== "original" && model.role !== "best" ? model.role : null,
+        model.measured_version && model.measured_version !== body.version ? `measured ${model.measured_version}` : null
+      ].filter(Boolean);
+      rows.push([
+        model.model,
+        quality,
+        metric(model.run_cost_usd, (v) => `$${v.toFixed(4)}/run`),
+        metric(model.p95_latency_ms, (v) => `p95 ${latencyText(v)}`),
+        `${gateText(model, body.gate_reference, body.incumbent, body.quality_metric)}${notes.length > 0 ? ` [${notes.join(", ")}]` : ""}`
+      ]);
     }
+    out.push(...tableLines(rows));
   }
   if (models.length > measured.length) out.push(`${models.length - measured.length} model(s) not measured.`);
   // A PR view says why each unmeasured model has no result (untested_reason); production sends null.
@@ -618,13 +711,38 @@ export function renderEvalsModel(body) {
   if (cases.length > 0) {
     out.push(`Full output of a case: benchrouter evals case-output ${body.route_key} --run ${latest.model_run_id} --case <case-id>`);
   }
+  if (failing.length > 0) {
+    // EVAL-016: a repository route's eval lives in the repository; a hosted eval changes by pull, edit, draft, approve.
+    out.push(detail.repo_owner_login
+      ? "Think this case is scored wrong? Fix the case or scorer in the repository's eval files and push."
+      : `Think this case is scored wrong? Run benchrouter evals pull ${body.route_key} --out eval.json, edit the case or scorer, ` +
+        "then benchrouter evals draft --from eval.json and run the approve command it prints.");
+  }
   printLines(out);
 }
 
-/** MCP-001: `benchrouter evals case-output` prints the model's output as it is. */
+function blockText(value) {
+  return typeof value === "string" ? value : JSON.stringify(value, null, 2);
+}
+
+/**
+ * MCP-001: `benchrouter evals case-output` prints the model's output as it is. When the server
+ * also sends the case's input, the expected answer and the scorer's reason, it prints each one
+ * under its own label, so expected and actual sit together.
+ */
 export function renderCaseOutput(body) {
   const text = String(body.raw_output ?? "");
-  process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+  const has = (field) => body[field] !== undefined && body[field] !== null;
+  if (!["case_input", "expected_output", "scorer_reason"].some(has)) {
+    process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    return;
+  }
+  const out = [];
+  if (has("case_input")) out.push("Input:", blockText(body.case_input), "");
+  if (has("expected_output")) out.push("Expected:", blockText(body.expected_output), "");
+  out.push("Output:", body.raw_output === null || body.raw_output === undefined ? "(none captured)" : (text.endsWith("\n") ? text.slice(0, -1) : text));
+  if (has("scorer_reason")) out.push("", `Scorer: ${blockText(body.scorer_reason)}`);
+  printLines(out);
 }
 
 /** MCP-001: `benchrouter evals overview`, every route of the account and the open drafts. */
@@ -682,15 +800,36 @@ export function renderEvalsDraft(body) {
   printLines([
     body.card_text,
     ...(body.replayed ? ["This request id already made this draft."] : []),
-    `Approve with: benchrouter evals approve ${body.draft_id} --card ${body.card_hash}`
+    `Approve with: benchrouter evals approve ${body.draft_id} --card ${body.card_hash} --yes`
   ]);
 }
 
-export function renderEvalsApprove(body) {
-  printLines([
-    `Approved version ${body.version_id} for ${body.route_key}; first search result set ${body.result_set_id}.${body.replayed ? " (already approved)" : ""}`,
-    `Follow it with: benchrouter evals status ${body.route_key}`
-  ]);
+/**
+ * EVAL-016: the approval, whether its first search started, and the commands to run next. When the
+ * search did not start, `searchStatus` (from `evals status`) says why; null when it could not be read.
+ */
+export function renderEvalsApprove(body, searchStatus = null) {
+  const route = body.route_key;
+  const out = [`Approved version ${body.version_id} for ${route}.${body.replayed ? " (already approved)" : ""}`];
+  if (typeof body.group_id === "string" && body.group_id !== "") {
+    out.push(`Group ID: ${body.group_id}. When the user switches the app to this route, create its API key with: benchrouter keys create --product-id ${body.group_id}`);
+  }
+  if (body.result_set_id) {
+    out.push(`The search started (result set ${body.result_set_id}).`);
+  } else if (searchStatus?.waiting?.reason === "billing_required") {
+    out.push("The search did not start: the workspace has no funds.");
+    out.push("An account owner adds funds with: benchrouter billing top-up --amount 25");
+    out.push("The search starts at the next batch after that.");
+  } else if (searchStatus?.waiting?.until) {
+    out.push(`The search did not start yet. It is scheduled for ${utcMinute(searchStatus.waiting.until)}.`);
+  } else if (searchStatus?.summary) {
+    out.push(`The search did not start yet: ${searchStatus.summary}`);
+    for (const step of Array.isArray(searchStatus.next) ? searchStatus.next : []) out.push(`  ${step.at ? `${utcMinute(step.at)}  ` : ""}${step.text}`);
+  } else {
+    out.push(`The search did not start yet. To see why, run: benchrouter evals status ${route}`);
+  }
+  out.push("Next:", `  benchrouter evals wait ${route} --timeout 45s`, `  benchrouter evals results ${route}`);
+  printLines(out);
 }
 
 export function renderEvalsRun(body) {
@@ -1137,7 +1276,7 @@ export function renderEvalsFullRefresh(body) {
 
 export function renderApiKeyState(body, keyId, enabled) {
   const key = body.api_key ?? {};
-  process.stdout.write(`${enabled ? "Enabled" : "Disabled"} runtime API key ${key.id ?? keyId}${key.name ? ` (${key.name})` : ""}.\n`);
+  process.stdout.write(`${enabled ? "Enabled" : "Disabled"} API key ${key.id ?? keyId}${key.name ? ` (${key.name})` : ""}.\n`);
 }
 
 export function renderAutoReloadSetup(body) {

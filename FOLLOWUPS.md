@@ -6,12 +6,12 @@ built, or proof that still needs the service worktree.
 
 ## Browser-only by server design
 
-- **Account control-token list and revoke:** `GET /v1/dashboard/control-tokens`
+- **Account token list and revoke:** `GET /v1/dashboard/control-tokens`
   and `POST /v1/dashboard/control-tokens/:tokenId/revoke` authenticate a GitHub
   identity session only. `benchrouter login` creates a browser-assisted
   authorization transaction, but the signed-in browser still selects the
   account and approves access. The raw token is delivered only to the waiting
-  CLI. A leaked `br_ctrl_` token must be revoked in the dashboard.
+  CLI. A leaked account token (`br_ctrl_`) must be revoked in the dashboard.
 - **Admin key mint:** `POST /v1/admin/keys` rejects an admin-key bearer with
   `admin_session_required`; only a GitHub-session admin may mint. `admin keys
   list` and `admin keys revoke` accept a `bradm_` bearer and are wired.
@@ -47,7 +47,7 @@ built, or proof that still needs the service worktree.
   the private local config entry.
 - Admin/proposal commands use `--admin-token`, then `BENCHROUTER_ADMIN_TOKEN`,
   then private local config. Tokens are never auto-substituted across scopes.
-- One-time secrets are printed once and never saved: the runtime key from
+- One-time secrets are printed once and never saved: the API key from
   `keys create` and `init`, and the setup code from `setup create`. Provider, admin, and account secrets never
   appear in confirmations, errors, or rendered output.
 - `billing show` reads `billing` / `recent_ledger` from

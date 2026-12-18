@@ -59,7 +59,7 @@ test("account show prints the owner's account page with the role, and a paused r
     "Spend: $12.50 ($10.00 production, $2.50 evaluation); $4.25 in the last 30 days",
     "Savings: $3.10; $1.20 in the last 30 days",
     "Auto-reload: paused; adds $25.00 (charge $26.38 on visa ending 4242) when the balance falls below $10.00; last error: Your card was declined. (2 failed)",
-    "Endpoint keys:",
+    "API keys:",
     "  br_live_AbCdEfGh…  Production  demo/app  last used 2026-10-28 16:22Z",
     "GitHub installations: demo (2 repos)",
     "Visible products: demo/app",

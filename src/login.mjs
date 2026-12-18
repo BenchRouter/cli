@@ -63,7 +63,7 @@ function assertAuthorizationResponse(body) {
   return { transactionId, authorizeUrl, expiresAt };
 }
 
-function openBrowser(url) {
+export function openBrowser(url) {
   const command = process.platform === "darwin"
     ? { file: "open", args: [url] }
     : process.platform === "win32"
@@ -125,6 +125,51 @@ function validateSelf(body, expectedAccountId) {
   }
 }
 
+/** AUTH-006: start a browser approval. The verifier and nonce stay on this machine. */
+export async function startAuthorization(apiUrl, { tokenName, ttlDays }, signal) {
+  const verifier = base64url(randomBytes(32));
+  const nonce = base64url(randomBytes(32));
+  const authorization = assertAuthorizationResponse(await authorizationRequest(apiUrl, {
+    nonce,
+    code_challenge: codeChallenge(verifier),
+    client_name: "BenchRouter CLI",
+    token_name: tokenName,
+    token_ttl_seconds: ttlDays * 24 * 60 * 60
+  }, signal));
+  return { ...authorization, verifier, nonce };
+}
+
+/** The approval's status: pending, approved, denied, cancelled, expired or exchanged. */
+export function authorizationStatus(apiUrl, transactionId, nonce, signal) {
+  return transactionRequest(apiUrl, transactionId, "status", { nonce }, signal);
+}
+
+/** Exchange an approved authorization once, save the account token, and prove the account. */
+export async function exchangeAuthorization(apiUrl, { transactionId, nonce, verifier }, signal, afterSave = () => {}) {
+  const exchange = validateExchange(await transactionRequest(
+    apiUrl,
+    transactionId,
+    "exchange",
+    { nonce, code_verifier: verifier },
+    signal
+  ));
+  const target = await saveAccountToken(exchange.token, {
+    account_id: exchange.accountId,
+    account_slug: exchange.accountSlug
+  });
+  afterSave();
+  const self = await apiRequest({
+    apiUrl,
+    token: exchange.token,
+    method: "GET",
+    path: "/v1/account/control/me",
+    label: "login proof",
+    signal
+  });
+  validateSelf(self, exchange.accountId);
+  return { ...exchange, target };
+}
+
 export async function runLogin(ctx) {
   const apiUrl = defaultApiUrl(ctx.stringArg("api-url"));
   const tokenName = ctx.stringArg("name", "CLI login").trim();
@@ -140,8 +185,6 @@ export async function runLogin(ctx) {
     return ctx.usage(1, "login", "--timeout-seconds must be greater than 0 and at most 600.");
   }
 
-  const verifier = base64url(randomBytes(32));
-  const nonce = base64url(randomBytes(32));
   const abortController = new AbortController();
   let interrupted = false;
   const interrupt = () => {
@@ -151,15 +194,10 @@ export async function runLogin(ctx) {
   process.once("SIGINT", interrupt);
   process.once("SIGTERM", interrupt);
   let transactionId = null;
+  let nonce = null;
   try {
-    const authorization = assertAuthorizationResponse(await authorizationRequest(apiUrl, {
-      nonce,
-      code_challenge: codeChallenge(verifier),
-      client_name: "BenchRouter CLI",
-      token_name: tokenName,
-      token_ttl_seconds: ttlDays * 24 * 60 * 60
-    }, abortController.signal));
-    transactionId = authorization.transactionId;
+    const authorization = await startAuthorization(apiUrl, { tokenName, ttlDays }, abortController.signal);
+    ({ transactionId, nonce } = authorization);
 
     if (!ctx.args["no-open"]) openBrowser(authorization.authorizeUrl);
     const prompt = ctx.args["no-open"]
@@ -175,13 +213,7 @@ export async function runLogin(ctx) {
     while (Date.now() < deadline) {
       let statusBody;
       try {
-        statusBody = await transactionRequest(
-          apiUrl,
-          transactionId,
-          "status",
-          { nonce },
-          abortController.signal
-        );
+        statusBody = await authorizationStatus(apiUrl, transactionId, nonce, abortController.signal);
       } catch (error) {
         if (error instanceof ApiError && error.status !== null && error.status < 500) throw error;
         await delay(pollMs, abortController.signal);
@@ -205,26 +237,8 @@ export async function runLogin(ctx) {
       throw new Error("CLI authorization timed out. Run benchrouter login again.");
     }
 
-    const exchange = validateExchange(await transactionRequest(
-      apiUrl,
-      transactionId,
-      "exchange",
-      { nonce, code_verifier: verifier },
-      abortController.signal
-    ));
-    const target = await saveAccountToken(exchange.token, {
-      account_id: exchange.accountId,
-      account_slug: exchange.accountSlug
-    });
-    const self = await apiRequest({
-      apiUrl,
-      token: exchange.token,
-      method: "GET",
-      path: "/v1/account/control/me",
-      label: "login proof",
-      signal: abortController.signal
-    });
-    validateSelf(self, exchange.accountId);
+    const exchange = await exchangeAuthorization(apiUrl, authorization, abortController.signal);
+    const target = exchange.target;
 
     if (ctx.args.json) {
       process.stdout.write(`${JSON.stringify({

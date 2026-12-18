@@ -98,9 +98,11 @@ test("evals results lead each model with its mean and print a pending pick", asy
   const out = await runCli(["evals", "results", "shop/grouping", "--api-url", replay.url, ...token]);
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.split("\n");
-  assert.equal(lines[lines.indexOf("Serving: deepseek/deepseek-v4.1-flash; original model openai/gpt-6-luna") + 1], pending.manual.message);
+  assert.equal(lines[lines.indexOf("Serving: deepseek/deepseek-v4.1-flash; your current model openai/gpt-6-luna") + 1], pending.manual.message);
   const winner = lines.find((line) => line.startsWith("  deepseek/deepseek-v4.1-flash"));
-  assert.equal(winner.split("  cost ")[0].trim(), "deepseek/deepseek-v4.1-flash  71% mean score  scorer pass check 0/4");
+  assert.equal(winner.split("  $")[0].trim(), "deepseek/deepseek-v4.1-flash  71% mean score, scorer pass check 0/4");
+  // EVAL-004: a graded model at 0 scored 0 on every case; the pass check alone does not say "passed no case".
+  assert.ok(lines.find((line) => line.startsWith("  amazon/nova-lite-v1")).endsWith("scored 0 on every case"), out.stdout);
   assert.ok(!out.stdout.includes("pass 0/4"), out.stdout);
 });
 
