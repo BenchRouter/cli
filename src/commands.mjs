@@ -1,5 +1,5 @@
 import { controlFlagsEntry, unknownControlFlags } from "./control-flags.mjs";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { DEFAULT_API_URL, normalizeRepoFullName, saveAccountToken, saveAdminToken, saveRepoToken, setupKeyPrefix } from "./config.mjs";
 import { adminPaths, adminKeysMintBrowserSessionRequired, customerPaths, publicPaths } from "./control-api.mjs";
 import {
@@ -582,7 +582,7 @@ async function runRoutes(ctx) {
 async function runEvals(ctx) {
   const sub = subcommand(ctx);
   if (!sub) {
-    return ctx.usage(1, "evals", "Missing subcommand. Try: evals list | status | wait | results | model | case-output | overview | draft | approve | run | refresh-preview");
+    return ctx.usage(1, "evals", "Missing subcommand. Try: evals list | status | wait | results | model | case-output | overview | versions | pull | draft | approve | run | refresh-preview");
   }
   if (sub === "list") {
     const routeKey = ctx.args._[2];
@@ -740,36 +740,26 @@ async function runEvals(ctx) {
     const body = await accountRequest(ctx, customerPaths.evalsCaseOutput(routeKey, modelRunId, caseId));
     return emit(ctx, body, () => render.renderCaseOutput(body));
   }
+  if (sub === "versions" || sub === "pull") {
+    const usage = `evals ${sub}`;
+    const route = ctx.args._[2];
+    if (!route?.trim()) return ctx.usage(1, usage, "Missing route key.");
+    if (ctx.args._.length > 3) return ctx.usage(1, usage, "Unexpected argument after route key.");
+    if (sub === "pull") return pullEval(ctx, route);
+
+    const limit = singleOption(ctx, "limit", usage);
+    const cursor = singleOption(ctx, "cursor", usage);
+    if (limit !== undefined && !/^(?:[1-9][0-9]?|100)$/.test(limit)) {
+      return ctx.usage(1, usage, "--limit must be a decimal integer from 1 to 100.");
+    }
+    const body = await readEvalVersionResponse(ctx, customerPaths.evalsVersions(route, { limit, cursor }), isVersionPage);
+    const next = body.has_more && body.next_cursor
+      ? `benchrouter evals versions ${shellQuote(route)}${limit ? ` --limit ${limit}` : ""} --cursor ${shellQuote(body.next_cursor)}`
+      : null;
+    return emit(ctx, body, () => render.renderEvalsVersions(body, next));
+  }
   if (sub === "draft") {
-    // EVAL-016: cases and a built-in scorer go to the server, which returns the card to show before approval.
-    const name = optionValue(ctx, "name", "evals draft");
-    const casesPath = optionValue(ctx, "cases", "evals draft");
-    const scorerPath = optionValue(ctx, "scorer", "evals draft");
-    if (!name || !casesPath || !scorerPath) {
-      return ctx.usage(1, "evals draft", "Pass --name, --cases <cases.jsonl> and --scorer <scorer.json>.");
-    }
-    const groupName = optionValue(ctx, "group", "evals draft");
-    const groupId = optionValue(ctx, "group-id", "evals draft");
-    const route = optionValue(ctx, "route", "evals draft");
-    if (groupName && groupId) {
-      return ctx.usage(1, "evals draft", "Choose either --group <name> or --group-id <id>.");
-    }
-    if (route && (groupName || groupId)) {
-      return ctx.usage(1, "evals draft", "Omit --group and --group-id when using --route.");
-    }
-    const body = {
-      name,
-      cases_jsonl: await readOptionFile(ctx, casesPath, "--cases"),
-      scorer: parseScorerFile(ctx, scorerPath, await readOptionFile(ctx, scorerPath, "--scorer")),
-      judge_model: optionValue(ctx, "judge-model", "evals draft") ?? null
-    };
-    if (route) body.route = route;
-    if (groupName) body.group = { name: groupName };
-    if (groupId) body.group_id = groupId;
-    for (const [flag, field] of [["incumbent", "incumbent"], ["parent-version", "parent_version"], ["request-id", "request_id"]]) {
-      const value = optionValue(ctx, flag, "evals draft");
-      if (value !== undefined) body[field] = value;
-    }
+    const body = await evalDraftBody(ctx);
     try {
       const response = await accountRequest(ctx, customerPaths.evalsDraft(body));
       return emit(ctx, response, () => render.renderEvalsDraft(response));
@@ -798,6 +788,168 @@ async function runEvals(ctx) {
   return unknown(ctx, "evals", sub);
 }
 
+function singleOption(ctx, name, usage) {
+  if (Array.isArray(ctx.args[name])) return ctx.usage(1, usage, `Pass --${name} only once.`);
+  const value = optionValue(ctx, name, usage);
+  if (value !== undefined && !value.trim()) return ctx.usage(1, usage, `--${name} needs a value.`);
+  return value;
+}
+
+async function readEvalVersionResponse(ctx, spec, validate) {
+  let body;
+  try {
+    body = await accountRequest(ctx, { ...spec, requireBody: true });
+  } catch (error) {
+    if (!error.invalidJson) throw error;
+    return ctx.fail(error.message, "invalid_response");
+  }
+  if (!isJsonObject(body) || !validate(body)) {
+    return ctx.fail(`BenchRouter ${spec.label} returned missing or invalid version data.`, "invalid_response");
+  }
+  return body;
+}
+
+function isVersionPage(body) {
+  return typeof body.route_key === "string" && typeof body.source === "string"
+    && typeof body.has_more === "boolean"
+    && (body.next_cursor === null || (typeof body.next_cursor === "string" && body.next_cursor.length > 0))
+    && body.has_more === (body.next_cursor !== null)
+    && (body.current_version_id === null || typeof body.current_version_id === "string")
+    && Array.isArray(body.versions) && body.versions.every(isVersionRow);
+}
+
+function isVersionRow(row) {
+  return isJsonObject(row) && typeof row.version_id === "string" && Number.isInteger(row.case_count)
+    && typeof row.is_current === "boolean"
+    && typeof row.created_via === "string" && row.created_via.length > 0
+    && typeof row.created_at === "string"
+    && (row.unreadable === true || (
+      row.unreadable === undefined
+      && isJsonObject(row.scorer) && typeof row.scorer.builtin === "string"
+      && typeof row.incumbent === "string"
+      && (row.judge_model === null || typeof row.judge_model === "string")
+    ));
+}
+
+function isDraftableVersion(body) {
+  return typeof body.route_key === "string" && body.route_key.trim() !== ""
+    && typeof body.version_id === "string" && body.version_id.trim() !== ""
+    && typeof body.name === "string" && typeof body.incumbent === "string"
+    && isJsonObject(body.scorer) && typeof body.scorer.builtin === "string" && isJsonObject(body.scorer.params)
+    && (body.judge_model === null || typeof body.judge_model === "string")
+    && typeof body.is_current === "boolean"
+    && Number.isInteger(body.case_count) && body.case_count > 0
+    && Array.isArray(body.cases) && body.cases.length === body.case_count && body.cases.every(isJsonObject);
+}
+
+async function pullEval(ctx, route) {
+  const version = singleOption(ctx, "version", "evals pull") ?? "current";
+  const out = singleOption(ctx, "out", "evals pull");
+  if (version !== "current" && !/^evv_[0-9a-f]{32}$/.test(version)) {
+    return ctx.usage(1, "evals pull", "--version must be current or evv_ followed by 32 lowercase hex characters.");
+  }
+  const body = await readEvalVersionResponse(ctx, customerPaths.evalsVersion(route, version), isDraftableVersion);
+  const draft = {
+    route: body.route_key,
+    parent_version: body.version_id,
+    name: body.name,
+    incumbent: body.incumbent,
+    scorer: body.scorer,
+    judge_model: body.judge_model ?? null,
+    cases: body.cases
+  };
+  if (!out) return emit(ctx, body, () => render.printJson(draft));
+  try {
+    await writeFile(out, JSON.stringify(draft, null, 2) + "\n");
+  } catch (error) {
+    return ctx.fail(`Could not write ${out}: ${error.message}`, "file_unwritable");
+  }
+  const count = draft.cases.length;
+  const historical = body.is_current === false;
+  const parentFlag = historical ? " --parent-version <current-version-id>" : "";
+  return emit(ctx, {
+    ok: true, out, route_key: body.route_key, version_id: body.version_id, case_count: count, is_current: body.is_current
+  }, () => render.printLines([
+    `Wrote ${count} ${count === 1 ? "case" : "cases"} (${body.version_id}${historical ? ", historical" : ""}) to ${out}. Edit it and run: benchrouter evals draft --from ${shellQuote(out)}${parentFlag}`
+  ]));
+}
+
+function isJsonObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+async function readDraftFile(ctx, path) {
+  const text = await readOptionFile(ctx, path, "--from");
+  let file;
+  try {
+    file = JSON.parse(text);
+  } catch {
+    return ctx.fail(`--from file ${path} is not valid JSON.`, "invalid_draft_file");
+  }
+  if (!isJsonObject(file)) return ctx.fail(`--from file ${path} must hold a JSON object.`, "invalid_draft_file");
+  return file;
+}
+
+async function evalDraftBody(ctx) {
+  const usage = "evals draft";
+  const option = (name) => optionValue(ctx, name, usage);
+  const from = singleOption(ctx, "from", usage);
+  const file = from ? await readDraftFile(ctx, from) : {};
+  const judgeModel = option("judge-model");
+  if (judgeModel === undefined && file.judge_model !== undefined && file.judge !== undefined && file.judge_model !== file.judge) {
+    return ctx.fail("The judge_model and judge fields disagree. Keep only judge_model or pass --judge-model.", "invalid_draft_file");
+  }
+  const name = option("name") ?? file.name;
+  const casesPath = option("cases");
+  const scorerPath = option("scorer");
+  const hasCases = casesPath || file.cases !== undefined || file.cases_jsonl !== undefined;
+  const hasScorer = scorerPath || file.scorer !== undefined;
+  if (typeof name !== "string" || !name || !hasCases || !hasScorer) {
+    return ctx.usage(1, usage, from
+      ? "Provide name, scorer and either cases or cases_jsonl in the file or use --name, --scorer and --cases."
+      : "Pass --name, --cases <cases.jsonl> and --scorer <scorer.json>, or --from <file>.");
+  }
+
+  const groupName = option("group");
+  const groupId = option("group-id");
+  const group = groupName ? { name: groupName } : undefined;
+  const target = groupName || groupId ? { group, group_id: groupId } : file;
+  const route = option("route") ?? file.route ?? file.route_key;
+  if (target.group && target.group_id) {
+    return ctx.usage(1, usage, "Choose either --group <name> or --group-id <id>.");
+  }
+  if (route && (target.group || target.group_id)) {
+    return ctx.usage(1, usage, from
+      ? "Omit --group and --group-id for an existing route. Remove group and group_id from the draft file."
+      : "Omit --group and --group-id when using --route.");
+  }
+
+  const scorer = scorerPath
+    ? parseScorerFile(ctx, scorerPath, await readOptionFile(ctx, scorerPath, "--scorer"))
+    : file.scorer;
+  if (!isJsonObject(scorer)) return ctx.fail("The scorer field must be a JSON object.", "invalid_draft_file");
+  const body = {
+    name, scorer,
+    judge_model: judgeModel ?? file.judge_model ?? file.judge ?? null,
+    incumbent: option("incumbent") ?? file.incumbent,
+    parent_version: option("parent-version") ?? file.parent_version ?? file.version_id,
+    request_id: option("request-id") ?? file.request_id,
+    route,
+    group: target.group,
+    group_id: target.group_id
+  };
+  if (casesPath) {
+    body.cases_jsonl = await readOptionFile(ctx, casesPath, "--cases");
+  } else if (Array.isArray(file.cases) && file.cases_jsonl === undefined) {
+    body.cases = file.cases;
+  } else if (typeof file.cases_jsonl === "string" && file.cases === undefined) {
+    body.cases_jsonl = file.cases_jsonl;
+  } else {
+    return ctx.fail("Provide exactly one cases array or cases_jsonl string in the draft file.", "invalid_draft_file");
+  }
+  return body;
+}
+
 async function readOptionFile(ctx, filePath, flag) {
   try {
     return await readFile(filePath, "utf8");
@@ -814,7 +966,7 @@ function parseScorerFile(ctx, filePath, text) {
   } catch (error) {
     return ctx.fail(`--scorer file ${filePath} is not JSON: ${error instanceof Error ? error.message : String(error)}`, "invalid_scorer");
   }
-  if (!scorer || typeof scorer !== "object" || Array.isArray(scorer)) {
+  if (!isJsonObject(scorer)) {
     return ctx.fail(`--scorer file ${filePath} must hold a JSON object: { "builtin": "<id>@<version>", "params": { ... } }.`, "invalid_scorer");
   }
   return scorer;
