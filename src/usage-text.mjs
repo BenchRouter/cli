@@ -602,6 +602,9 @@ ${ACCOUNT_FLAGS}`,
   benchrouter evals model <route-key> <model-id> [--pr <number>]
   benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
   benchrouter evals overview
+  benchrouter evals versions <route-key> [--limit <n>] [--cursor <c>] [--json]
+  benchrouter evals pull <route-key> [--version <evv_...|current>] [--out <file>] [--json]
+  benchrouter evals draft --from <file> [options]
   benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> --group <name>
   benchrouter evals draft ... --group-id <id>
   benchrouter evals draft ... --route <route-key> --parent-version <version>
@@ -712,13 +715,38 @@ for approval.
 
 Options:
 ${ACCOUNT_FLAGS}`,
+  "evals versions": `Usage:
+  benchrouter evals versions <route-key> [--limit <n>] [--cursor <c>] [--json]
+
+Lists approved hosted eval versions and marks the current version.
+
+Options:
+  --limit <n>          Return 1 to 100 versions per page.
+  --cursor <c>         Continue from the previous page.
+${ACCOUNT_FLAGS}`,
+  "evals pull": `Usage:
+  benchrouter evals pull <route-key> [--version <evv_...|current>] [--out <file>] [--json]
+
+Prints editable draft JSON. With --json alone, prints the full version response.
+The file records the pulled version as its parent. For a historical version,
+use the current version ID from evals versions as the parent when drafting.
+
+Options:
+  --version <id>       Select an ID from evals versions. Defaults to current.
+  --out <file>         Write draft JSON to this file. With --json, print a receipt.
+${ACCOUNT_FLAGS}`,
   "evals draft": `Usage:
+  benchrouter evals draft --from <file> [options]
   benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> [options]
 
 Drafts a hosted eval and prints its approval card and cost estimate.
 For a new route, use --group <name> to create a group (up to 80 characters),
 or --group-id <id> to use a group with no linked repository (see groups list).
-For a new version, pass --route and --parent-version from evals results.
+For a new version, edit the JSON from evals pull and pass it to --from.
+Flags override file fields. A draft must use the current version as its parent.
+For a historical pull, get the current ID from evals versions and run:
+  benchrouter evals draft --from eval.json --parent-version <current-version-id>
+Use --cases to replace all cases with a JSONL file.
 Use group flags only for new routes.
 
 Cases file (one JSON object per line, up to 250 cases):
@@ -760,6 +788,7 @@ Scorer file ({ "builtin": "<id>", "params": { ... } }):
                        reference_output. Pass the same model to --judge-model.
 
 Options:
+  --from <file>        Editable draft JSON or the full evals pull response.
   --name <text>
   --cases <file>
   --scorer <file>
@@ -1014,7 +1043,7 @@ export function topLevelControlUsageLines() {
   benchrouter setup status|create|session show|approve [--json]
   benchrouter routes list [--repo owner/repo] [--json]
   benchrouter routes show|catalog|activity|startup-failures|create|pin|archive|unarchive [--json]
-  benchrouter evals list|status|wait|results|model|case-output|overview|draft|approve|run|retry|harness-retry|refresh-preview [--json]
+  benchrouter evals list|status|wait|results|model|case-output|overview|versions|pull|draft|approve|run|retry|harness-retry|refresh-preview [--json]
   benchrouter evals status|wait|results|model <route-key> ... --pr <number>   (an open PR's preview)
   benchrouter blocks list|unblock [--json]
   benchrouter public status|frontier [--json]

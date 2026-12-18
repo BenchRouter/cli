@@ -276,7 +276,24 @@ export const customerPaths = {
   /** GET /v1/hosted-evals — every route of the account, as the dashboard lists it, and the open drafts (MCP-001). */
   evalsOverview: () => ({ method: "GET", path: "/v1/hosted-evals", label: "evals overview" }),
 
-  /** POST /v1/hosted-evals/drafts — body { name, cases_jsonl, scorer, judge_model, ... }; returns the card (EVAL-016). */
+  evalsVersions: (routeKey, { limit, cursor } = {}) => {
+    const query = new URLSearchParams();
+    if (limit !== undefined) query.set("limit", limit);
+    if (cursor !== undefined) query.set("cursor", cursor);
+    return {
+      method: "GET",
+      path: `/v1/hosted-evals/${encodePathSegment(routeKey)}/versions${query.size ? `?${query}` : ""}`,
+      label: "evals versions"
+    };
+  },
+
+  evalsVersion: (routeKey, versionId = "current") => ({
+    method: "GET",
+    path: `/v1/hosted-evals/${encodePathSegment(routeKey)}/versions/${encodePathSegment(versionId)}`,
+    label: "evals pull"
+  }),
+
+  /** Drafts take exactly one of cases and cases_jsonl. */
   evalsDraft: (body) => ({ method: "POST", path: "/v1/hosted-evals/drafts", label: "evals draft", body }),
 
   /** POST /v1/hosted-evals/drafts/:draftId/approve — body { card_hash }; starts the first search (EVAL-016). */

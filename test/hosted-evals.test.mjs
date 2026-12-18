@@ -18,6 +18,9 @@ const caseOutput = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted
 const groups = JSON.parse(await readFile(path.join(testDir, "fixtures/routes/groups-list.json"), "utf8"));
 const groupRequired = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/draft-group-required.json"), "utf8"));
 const token = ["--account-token", "br_ctrl_recorded_fixture"];
+const currentId = "evv_0123456789abcdef0123456789abcdef";
+const previousId = "evv_abcdef0123456789abcdef0123456789";
+const newId = "evv_123456789abcdef0123456789abcdef0";
 const cardHash = "sha256:6c1f0e1d9a7b";
 const draftResponse = {
   ok: true,
@@ -248,14 +251,14 @@ test("evals draft sends the chosen group and explains the recorded missing-group
   // Use the recorded refusal to capture the outgoing bodies without creating drafts.
   await runCli([...args, "--group", "Support desk"]);
   await runCli([...args, "--group-id", "prod_support"]);
-  await runCli([...args, "--route", "support/labels", "--parent-version", "v1"]);
+  await runCli([...args, "--route", "support/labels", "--parent-version", currentId]);
   const body = { name: "Ticket labels", cases_jsonl: cases, scorer, judge_model: null };
   assert.deepEqual(replay.requests.map((request) => request.body), [
     body,
     body,
     { ...body, group: { name: "Support desk" } },
     { ...body, group_id: "prod_support" },
-    { ...body, route: "support/labels", parent_version: "v1" }
+    { ...body, route: "support/labels", parent_version: currentId }
   ]);
 
   const conflict = await runCli([...args, "--group", "Support", "--group-id", "prod_support"]);
@@ -335,7 +338,7 @@ test("baseline set refuses a malformed --reasoning-profile before any request", 
 });
 
 test("evals approve needs --yes in JSON mode, then posts the card hash for the draft", async (t) => {
-  const approved = { ok: true, version_id: "evv_1", route_key: "ticket-labels/main", result_set_id: "erset_1", replayed: false };
+  const approved = { ok: true, version_id: currentId, route_key: "ticket-labels/main", result_set_id: "erset_1", replayed: false };
   const replay = await startServer(t, { "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": approved });
   const args = ["evals", "approve", "evd_ticket_labels", "--card", cardHash, "--api-url", replay.url, ...token];
 
@@ -347,7 +350,7 @@ test("evals approve needs --yes in JSON mode, then posts the card hash for the d
   const human = await runCli([...args, "--yes"]);
   assert.equal(human.status, 0, human.stderr);
   assert.equal(human.stdout, [
-    "Approved version evv_1 for ticket-labels/main; first search result set erset_1.",
+    `Approved version ${currentId} for ticket-labels/main; first search result set erset_1.`,
     "Follow it with: benchrouter evals status ticket-labels/main",
     ""
   ].join("\n"));
@@ -368,6 +371,10 @@ async function startServer(t, responses, status = 200) {
         body: text ? JSON.parse(text) : null
       });
       const body = responses[`${request.method} ${request.url}`];
+      if (body === null) {
+        response.writeHead(status);
+        return response.end();
+      }
       response.writeHead(body ? status : 404, { "content-type": "application/json" });
       response.end(JSON.stringify(body ?? { error: { message: `no fixture for ${request.method} ${request.url}`, code: "not_found" } }));
     });
@@ -389,3 +396,269 @@ function runCli(argv) {
     child.on("close", (status) => resolve({ status, stdout, stderr }));
   });
 }
+
+// Version endpoints follow the deployed hosted-eval contract.
+const versionsPath = "GET /v1/hosted-evals/support%2Ftriage/versions";
+const version = {
+  version_id: currentId, parent_version_id: previousId, is_current: true,
+  created_at: "2026-12-18T00:00:00.000Z", created_via: "cli", content_hash: "sha256:abc",
+  case_count: 2, template_slug: null, name: "Ticket triage", incumbent: "openai/gpt-5.4-mini",
+  scorer: { builtin: "field_match@1", params: { field: "label" } }, judge_model: null
+};
+const pulled = {
+  ok: true, route_key: "support/triage", ...version,
+  cases: [
+    { id: "one", messages: [{ role: "user", content: "Refund" }] },
+    { id: "two", messages: [{ role: "user", content: "Login" }], request: { topic: "access" } }
+  ]
+};
+const editable = {
+  route: pulled.route_key, parent_version: version.version_id, name: version.name,
+  incumbent: version.incumbent, scorer: version.scorer, judge_model: null, cases: pulled.cases
+};
+
+async function evalReplay(t, responses, status) {
+  const replay = await startServer(t, responses, status);
+  const dir = await mkdtemp(path.join(os.tmpdir(), "hosted-eval-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const run = (...args) => runCli(["evals", ...args, "--api-url", replay.url, ...token]);
+  return { run, requests: replay.requests, dir, file: path.join(dir, "draft file.json") };
+}
+
+test("versions encodes pagination, aligns history and preserves raw JSON", async (t) => {
+  const page = {
+    ok: true, route_key: pulled.route_key, source: "hosted", current_version_id: version.version_id,
+    has_more: true, next_cursor: "next page&more",
+    versions: [
+      version,
+      {
+        ...version, version_id: previousId, parent_version_id: null, is_current: false, case_count: 1,
+        name: "", incumbent: "", scorer: { builtin: "", params: {} }, judge_model: null, unreadable: true
+      }
+    ]
+  };
+  const { run } = await evalReplay(t, { [versionsPath + "?limit=2&cursor=a%2Fb%2B%3D"]: page });
+  const args = ["versions", pulled.route_key, "--limit", "2", "--cursor", "a/b+="];
+  const human = await run(...args);
+  assert.equal(human.status, 0, human.stderr);
+  const [header, first, second, more] = human.stdout.split("\n");
+  assert.equal(header, `support/triage · hosted eval; current ${currentId}`);
+  assert.ok(first.includes(currentId));
+  assert.match(first, /\[current\]\s+2 cases\s+field_match@1\s+judge none\s+incumbent openai\/gpt-5\.4-mini\s+2026-12-18 00:00Z\s+via cli/);
+  assert.ok(second.includes(previousId));
+  assert.match(second, /1 case\s+unreadable\s+judge -\s+incumbent -/);
+  assert.equal(second.indexOf("via"), first.indexOf("via"));
+  assert.equal(more, "More: benchrouter evals versions support/triage --limit 2 --cursor 'next page&more'");
+  assert.deepEqual(JSON.parse((await run(...args, "--json")).stdout), page);
+});
+
+test("versions distinguishes non-hosted routes from empty hosted history", async (t) => {
+  for (const source of ["repo", "pinned", "databricks", "hosted"]) {
+    const { run } = await evalReplay(t, {
+      [versionsPath]: { ok: true, route_key: pulled.route_key, source, versions: [], current_version_id: null, has_more: false, next_cursor: null }
+    });
+    assert.equal((await run("versions", pulled.route_key)).stdout.trim(), source === "hosted"
+      ? "support/triage · hosted eval (no approved versions)."
+      : `support/triage (${source} route): no hosted eval versions.`);
+  }
+});
+
+test("invalid history and pull arguments fail before any request", async (t) => {
+  const { run, requests } = await evalReplay(t, {});
+  for (const [sub, options] of [["versions", ["limit", "cursor"]], ["pull", ["version", "out"]]]) {
+    for (const args of [
+      [], ["route", "extra"], ["route", "--unknown"],
+      ...options.flatMap((key) => {
+        const value = { limit: "2", version: "current", cursor: "c", out: "file" }[key];
+        return [["route", `--${key}=`], ["route", `--${key}`, value, `--${key}`, value]];
+      }),
+      ...(sub === "versions"
+        ? ["0", "101", "1.5", "0x10", "1e1", "-1"].map((v) => ["route", "--limit", v])
+        : ["latest", "evv_", "evv_a/b", "evv_bad", "evv_" + "a".repeat(33),
+           "evv_" + "A".repeat(32), "evv_" + "g".repeat(32)].map((v) => ["route", "--version", v]))
+    ]) {
+      assert.equal((await run(sub, ...args)).status, 1, args.join(" "));
+    }
+  }
+  assert.deepEqual(requests, []);
+});
+
+test("pull writes clean draft JSON, accepts explicit versions and reports file status", async (t) => {
+  const { run, file, dir } = await evalReplay(t, {
+    [versionsPath + "/current"]: pulled,
+    [versionsPath + "/" + previousId]: { ...pulled, version_id: previousId, is_current: false }
+  });
+  const args = ["pull", pulled.route_key];
+  assert.equal((await run(...args)).stdout, JSON.stringify(editable, null, 2) + "\n");
+  const receipt = await run(...args, "--version", previousId, "--out", file, "--json");
+  assert.deepEqual(JSON.parse(receipt.stdout), {
+    ok: true, out: file, route_key: pulled.route_key, version_id: previousId, case_count: 2, is_current: false
+  });
+  assert.deepEqual(JSON.parse(await readFile(file)), { ...editable, parent_version: previousId });
+  const failed = await run(...args, "--out", dir, "--json");
+  assert.equal(JSON.parse(failed.stderr).error.code, "file_unwritable");
+});
+
+test("pull preserves hosted version API errors", async (t) => {
+  for (const code of ["not_hosted_eval", "version_not_found"]) {
+    const { run } = await evalReplay(t, { [versionsPath + "/current"]: { error: { code, message: code } } }, 404);
+    const result = await run("pull", pulled.route_key, "--json");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, code);
+  }
+});
+
+test("pull, edit, draft and approve use the pulled ID and only writable fields", async (t) => {
+  const { run, file, requests } = await evalReplay(t, {
+    [versionsPath + "/current"]: pulled,
+    "POST /v1/hosted-evals/drafts": draftResponse,
+    "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": {
+      ok: true, version_id: newId, route_key: pulled.route_key, result_set_id: "erset_1"
+    }
+  });
+  const result = await run("pull", pulled.route_key, "--out", file);
+  assert.equal(result.stdout, `Wrote 2 cases (${currentId}) to ${file}. Edit it and run: benchrouter evals draft --from '${file}'\n`);
+  const text = await readFile(file, "utf8");
+  assert.equal(text, JSON.stringify(editable, null, 2) + "\n");
+  const draft = JSON.parse(text);
+  draft.name = "Edited";
+  await writeFile(file, JSON.stringify(draft));
+  const card = JSON.parse((await run("draft", "--from", file, "--json")).stdout);
+  const approved = await run("approve", card.draft_id, "--card", card.card_hash, "--yes");
+  assert.equal(approved.status, 0, approved.stderr);
+  assert.deepEqual(requests.slice(1).map((r) => r.body), [{ ...editable, name: "Edited" }, { card_hash: cardHash }]);
+
+  const raw = await run("pull", pulled.route_key, "--json");
+  assert.deepEqual(JSON.parse(raw.stdout), pulled);
+  await writeFile(file, raw.stdout);
+  assert.equal((await run("draft", "--from", file)).status, 0);
+  assert.deepEqual(requests.at(-1).body, editable);
+});
+
+test("draft overrides replace cases and scorer, support judge alias and switch groups", async (t) => {
+  const { run, file, requests, dir } = await evalReplay(t, { "POST /v1/hosted-evals/drafts": draftResponse });
+  const scorer = { builtin: "json_structure@1" };
+  const cases = JSON.stringify(pulled.cases[0]) + "\n";
+  const scorerPath = path.join(dir, "scorer.json");
+  const casesPath = path.join(dir, "cases.jsonl");
+  await writeFile(scorerPath, JSON.stringify(scorer));
+  await writeFile(casesPath, cases);
+  const draft = (...args) => run("draft", "--from", file, ...args);
+  await writeFile(file, JSON.stringify({ ...editable, cases_jsonl: "ignored", request_id: "old" }));
+  const result = await draft("--name", "New", "--cases", casesPath, "--scorer", scorerPath,
+    "--judge-model", "vendor/new", "--parent-version", previousId, "--route", "other/route",
+    "--incumbent", "vendor/base", "--request-id", "new");
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(requests[0].body, {
+    name: "New", cases_jsonl: cases, scorer, judge_model: "vendor/new", parent_version: previousId,
+    route: "other/route", incumbent: "vendor/base", request_id: "new"
+  });
+  const base = { name: "New", scorer, cases_jsonl: cases, request_id: "r" };
+  await writeFile(file, JSON.stringify({ ...base, judge: "vendor/judge", group: { name: "Support" } }));
+  await draft();
+  await draft("--group-id", "g1");
+  assert.deepEqual(requests[1].body, { ...base, judge_model: "vendor/judge", group: { name: "Support" } });
+  assert.deepEqual(requests[2].body, { ...base, judge_model: "vendor/judge", group_id: "g1" });
+});
+
+test("draft rejects unreadable, malformed and conflicting files locally", async (t) => {
+  const { run, file, requests } = await evalReplay(t, {});
+  const draft = (...args) => run("draft", "--from", file, "--json", ...args);
+  assert.equal(JSON.parse((await draft()).stderr).error.code, "file_unreadable");
+  for (const input of ["{", "[]", ...[
+    { cases_jsonl: "" }, { scorer: [] }, { cases: {} }, { cases: undefined, cases_jsonl: [] }
+  ].map((fields) => JSON.stringify({ ...editable, ...fields }))]) {
+    await writeFile(file, input);
+    assert.equal(JSON.parse((await draft()).stderr).error.code, "invalid_draft_file");
+  }
+  await writeFile(file, JSON.stringify(editable));
+  for (const flag of ["--group", "--group-id"]) {
+    assert.match((await draft(flag, "g")).stderr, /Omit --group and --group-id/);
+  }
+  assert.deepEqual(requests, []);
+});
+
+test("pull rejects incomplete versions before writing a file or printing a draft", async (t) => {
+  const responses = {};
+  const { run, file } = await evalReplay(t, responses);
+  const sentinel = "existing local edits\n";
+  await writeFile(file, sentinel);
+  for (const body of [null, {}, ...[
+    { cases: null }, { route_key: " " }, { version_id: "" }, { name: null }, { incumbent: 1 },
+    { scorer: [] }, { scorer: { builtin: 1, params: {} } }, { scorer: { builtin: "x", params: [] } },
+    { judge_model: undefined }, { judge_model: false }, { is_current: "false" },
+    { case_count: 2, cases: [null] }, { case_count: 1, cases: [null] },
+    { case_count: 2, cases: [{ id: "only" }] }, { case_count: 0, cases: [] }
+  ].map((fields) => ({ ...pulled, ...fields }))]) {
+    responses[versionsPath + "/current"] = body;
+    const result = await run("pull", pulled.route_key, "--out", file, "--json");
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(JSON.parse(result.stderr).error.code, "invalid_response");
+    assert.equal(result.stdout, "");
+    assert.equal(await readFile(file, "utf8"), sentinel);
+  }
+  const human = await run("pull", pulled.route_key);
+  assert.equal(human.status, 1);
+  assert.equal(human.stdout, "");
+  assert.match(human.stderr, /invalid version data/);
+});
+
+test("versions rejects invalid envelopes and rows before rendering", async (t) => {
+  const responses = {};
+  const { run } = await evalReplay(t, responses);
+  const page = {
+    route_key: pulled.route_key, source: "hosted", versions: [version],
+    current_version_id: currentId, has_more: false, next_cursor: null
+  };
+  const invalidRows = [
+    null, [], {}, { ...version, version_id: 2 }, { ...version, case_count: 1.5 },
+    { ...version, case_count: "1" }, { ...version, is_current: "false" },
+    { ...version, created_via: undefined }, { ...version, created_via: "" },
+    { ...version, created_at: null }, { ...version, unreadable: false },
+    { ...version, scorer: null }, { ...version, scorer: { builtin: 1 } },
+    { ...version, incumbent: null }, { ...version, judge_model: false }
+  ];
+  for (const body of [
+    {}, { ...page, route_key: null }, { ...page, source: 0 }, { ...page, versions: {} },
+    { ...page, has_more: true, next_cursor: null }, { ...page, has_more: true, next_cursor: "" },
+    { ...page, next_cursor: "unexpected" }, { ...page, current_version_id: 1 },
+    ...invalidRows.map((row) => ({ ...page, versions: [version, row] }))
+  ]) {
+    responses[versionsPath] = body;
+    const result = await run("versions", pulled.route_key, "--json");
+    assert.equal(result.status, 1);
+    assert.equal(JSON.parse(result.stderr).error.code, "invalid_response");
+    assert.equal(result.stdout, "");
+  }
+  const human = await run("versions", pulled.route_key);
+  assert.equal(human.status, 1);
+  assert.match(human.stderr, /invalid version data/);
+  assert.equal(human.stdout, "");
+});
+
+test("historical pull records its ID and directs the next draft to use the current parent", async (t) => {
+  const { run, file, requests } = await evalReplay(t, {
+    [versionsPath + "/" + previousId]: { ...pulled, version_id: previousId, parent_version_id: null, is_current: false },
+    "POST /v1/hosted-evals/drafts": draftResponse
+  });
+  const result = await run("pull", pulled.route_key, "--version", previousId, "--out", file);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, `Wrote 2 cases (${previousId}, historical) to ${file}. Edit it and run: benchrouter evals draft --from '${file}' --parent-version <current-version-id>\n`);
+  assert.equal(JSON.parse(await readFile(file)).parent_version, previousId);
+  const draft = await run("draft", "--from", file, "--parent-version", currentId);
+  assert.equal(draft.status, 0, draft.stderr);
+  assert.deepEqual(requests[1].body, { ...editable, parent_version: currentId });
+});
+
+test("an explicit judge model resolves conflicting fields in a draft file", async (t) => {
+  const { run, file, requests } = await evalReplay(t, { "POST /v1/hosted-evals/drafts": draftResponse });
+  await writeFile(file, JSON.stringify({ ...editable, judge: "vendor/legacy" }));
+  const args = ["draft", "--from", file, "--json"];
+  const rejected = await run(...args);
+  assert.equal(rejected.status, 1);
+  assert.equal(JSON.parse(rejected.stderr).error.code, "invalid_draft_file");
+  assert.equal(requests.length, 0);
+  const accepted = await run(...args, "--judge-model", "vendor/override");
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.deepEqual(requests[0].body, { ...editable, judge_model: "vendor/override" });
+});

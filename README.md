@@ -426,6 +426,9 @@ benchrouter evals model <route-key> <model-id> [--pr <number>]
 benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
 benchrouter evals overview
 benchrouter groups list [--json]
+benchrouter evals versions <route-key> [--limit <n>] [--cursor <c>] [--json]
+benchrouter evals pull <route-key> [--version <evv_...|current>] [--out <file>] [--json]
+benchrouter evals draft --from <file> [options]
 benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> --group <name>
 benchrouter evals approve <draft-id> --card <card-hash> [--yes]
 benchrouter evals run <route-key> --full-refresh
@@ -456,9 +459,32 @@ Their result set IDs can differ.
 
 For a new hosted eval route, use `evals draft --group <name>` to create a group
 or `--group-id <id>` to use a group with no linked repository. Find its ID with
-`benchrouter groups list`. To draft a new version of an existing route, use
-`--route` and `--parent-version` from `evals results`. See `evals draft --help`
-for case and scorer formats.
+`benchrouter groups list`.
+
+To update an existing hosted eval, list its approved versions and pull the current one.
+
+```sh
+benchrouter evals versions support/triage --limit 10
+benchrouter evals pull support/triage --out eval.json
+# Edit the cases or scorer in eval.json.
+benchrouter evals draft --from eval.json
+```
+
+Review the card and cost estimate. Run the approval command printed by the CLI.
+
+Use `--version evv_...` on pull to select an older version. The file records
+the pulled ID in `parent_version`. A new draft requires the **current** version
+as its parent. For a historical pull, get the current ID from `evals versions`
+and replace `<current-version-id>` in this command.
+
+```sh
+benchrouter evals draft --from eval.json --parent-version <current-version-id>
+```
+
+Without `--out`, pull prints editable JSON.
+Add `--json` to print the full server response instead. Draft accepts either
+format with `--from`. Flags override file fields. For example, `--cases cases.jsonl`
+replaces all cases. See `evals draft --help` for case and scorer formats.
 
 `benchrouter --help` lists the customer commands. The BenchRouter-internal
 `proposals` and `admin` commands need a `bradm_` admin token and appear only under

@@ -653,6 +653,30 @@ export function renderEvalsOverview(body) {
   printLines(out);
 }
 
+export function renderEvalsVersions(body, nextCommand) {
+  const { route_key: route, source, versions } = body;
+  if (!versions.length) {
+    return printLines([source === "hosted"
+      ? `${route} · hosted eval (no approved versions).`
+      : `${route} (${source} route): no hosted eval versions.`]);
+  }
+  const rows = versions.map((v) => [
+    `${v.version_id}${v.is_current ? " [current]" : ""}`,
+    `${v.case_count} ${v.case_count === 1 ? "case" : "cases"}`,
+    v.unreadable ? "unreadable" : typeof v.scorer?.builtin === "string" ? v.scorer.builtin : "-",
+    `judge ${v.unreadable ? "-" : v.judge_model ?? "none"}`,
+    `incumbent ${v.unreadable ? "-" : v.incumbent ?? "none"}`,
+    utcMinute(v.created_at),
+    `via ${v.created_via}`
+  ]);
+  const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
+  printLines([
+    `${route} · ${source} eval; current ${body.current_version_id ?? "none"}`,
+    ...rows.map((row) => "  " + row.map((cell, i) => cell.padEnd(widths[i])).join("  ").trimEnd()),
+    ...(nextCommand ? [`More: ${nextCommand}`] : [])
+  ]);
+}
+
 /** EVAL-016: the card the person approves, as the server wrote it. */
 export function renderEvalsDraft(body) {
   printLines([
