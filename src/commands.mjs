@@ -16,7 +16,7 @@ import {
   subcommand,
   unknown
 } from "./control-helpers.mjs";
-import { apiRequest, ApiError } from "./http.mjs";
+import { apiRequest, ApiError, defaultApiUrl } from "./http.mjs";
 import * as render from "./render.mjs";
 import { resolveControlUsageName } from "./usage-text.mjs";
 import { runLogin } from "./login.mjs";
@@ -24,6 +24,7 @@ import { runDatabricksConnect } from "./databricks-connect.mjs";
 import { runDatabricksCommand } from "./databricks-commands.mjs";
 import { buildStatusPayload, runEvalsWait, setupFailureMessage } from "./evals-wait.mjs";
 import { runFeedback } from "./feedback.mjs";
+import { runGuide, runSetupStart } from "./setup-start.mjs";
 
 import { RUNTIME_KEY_PATH, withRuntimeKeyFile } from "./generated-kit.mjs";
 import { runtimeKeyInstructions, runtimeKeyPrefix, validateApiKeyEnv } from "./runtime-key.mjs";
@@ -38,6 +39,7 @@ export const CUSTOMER_ROOT_COMMANDS = new Set([
   "repos",
   "groups",
   "setup",
+  "guide",
   "routes",
   "evals",
   "baseline",
@@ -91,6 +93,7 @@ export async function runControlCommand(ctx) {
     if (command === "repos") return await runRepos(ctx);
     if (command === "groups") return await runGroups(ctx);
     if (command === "setup") return await runSetup(ctx);
+    if (command === "guide") return await runGuide(ctx);
     if (command === "routes") return await runRoutes(ctx);
     if (command === "evals") return await runEvals(ctx);
     if (command === "baseline") return await runBaseline(ctx);
@@ -144,7 +147,7 @@ async function runAccount(ctx) {
     if (ctx.args._[2] !== "save") return unknown(ctx, "account token", ctx.args._[2]);
     const token = ctx.stringArg("account-token") ?? process.env.BENCHROUTER_ACCOUNT_TOKEN;
     if (!token) return ctx.usage(1, "account token save", "Pass --account-token or set BENCHROUTER_ACCOUNT_TOKEN.");
-    const target = await saveAccountToken(token);
+    const target = await saveAccountToken(token, defaultApiUrl(ctx.stringArg("api-url")));
     process.stdout.write(`Saved account token in ${target}.\n`);
     return;
   }
@@ -238,12 +241,12 @@ async function runKeys(ctx) {
     const apiKeyEnv = validateApiKeyEnv(optionValue(ctx, "api-key-env", "keys create"));
     await requireMutationConfirmation(
       ctx,
-      render.mutationSummary("Create runtime API key", `name=${JSON.stringify(name)} product_id=${productId}`)
+      render.mutationSummary("Create API key", `name=${JSON.stringify(name)} product_id=${productId}`)
     );
     const mint = async (saveKey) => {
       const body = await accountRequest(ctx, customerPaths.apiKeyCreate({ name, productId }));
       const { id, key, prefix: statedPrefix } = body.api_key ?? {};
-      if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new runtime key.");
+      if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new API key.");
       const prefix = runtimeKeyPrefix(key, statedPrefix);
       try { await saveKey(key); }
       catch (error) { throw new Error(`${error.message} Check the new key ${id ?? prefix} on the Keys page before retrying.`); }
@@ -251,7 +254,7 @@ async function runKeys(ctx) {
     };
     if (toStdout) {
       await mint((key) => new Promise((resolve, reject) => {
-        process.stdout.write(key, (error) => error ? reject(new Error("Could not pipe the runtime key. Rotate it and retry.")) : resolve());
+        process.stdout.write(key, (error) => error ? reject(new Error("Could not pipe the API key. Rotate it and retry.")) : resolve());
       }));
       return;
     }
@@ -264,7 +267,7 @@ async function runKeys(ctx) {
     if (!keyId) return ctx.usage(1, "keys revoke", "Missing key id.");
     await requireMutationConfirmation(
       ctx,
-      render.mutationSummary("Revoke runtime API key", `key_id=${keyId}`)
+      render.mutationSummary("Revoke API key", `key_id=${keyId}`)
     );
     const body = await accountRequest(ctx, customerPaths.apiKeyRevoke(keyId));
     return emit(ctx, body, () => render.renderApiKeyRevoke(body, keyId));
@@ -275,7 +278,7 @@ async function runKeys(ctx) {
     const enabled = sub === "enable";
     await requireMutationConfirmation(
       ctx,
-      render.mutationSummary(`${enabled ? "Enable" : "Disable"} runtime API key`, `key_id=${keyId}`)
+      render.mutationSummary(`${enabled ? "Enable" : "Disable"} API key`, `key_id=${keyId}`)
     );
     const body = await accountRequest(ctx, customerPaths.apiKeySetEnabled(keyId, enabled));
     return emit(ctx, body, () => render.renderApiKeyState(body, keyId, enabled));
@@ -315,9 +318,8 @@ function redactIssuedSetupKey(text, key) {
 
 async function runSetup(ctx) {
   const sub = subcommand(ctx);
-  if (!sub) {
-    return ctx.usage(1, "setup", "Missing subcommand. Try: setup status | create | session show | approve");
-  }
+  // SETUP-001 / AUTH-006: bare `setup` signs in without waiting, then prints the agent guide.
+  if (!sub) return runSetupStart(ctx);
   if (sub === "status") {
     const repoFullName = requireRepoFullName(ctx, "setup status");
     const body = await accountRequest(ctx, customerPaths.setupDiagnostic(repoFullName));
@@ -715,7 +717,8 @@ async function runEvals(ctx) {
     const viewId = prViewId(prOption(ctx, "evals results"));
     const body = await accountRequest(ctx, customerPaths.evalsResults(routeKey, viewId));
     requireEchoedView(ctx, body, viewId);
-    return emit(ctx, body, () => render.renderEvalsResults(body));
+    const all = flagOnly(ctx, "all", "evals results");
+    return emit(ctx, body, () => render.renderEvalsResults(body, { all }));
   }
   if (sub === "overview") {
     const body = await accountRequest(ctx, customerPaths.evalsOverview());
@@ -783,7 +786,17 @@ async function runEvals(ctx) {
       `draft=${draftId}; BenchRouter will keep testing new models against this eval and spend from your balance until it runs out`
     ));
     const body = await accountRequest(ctx, customerPaths.evalsApprove(draftId, cardHash));
-    return emit(ctx, body, () => render.renderEvalsApprove(body));
+    if (ctx.args.json) return render.printJson(body);
+    // EVAL-016: no result set means the first search did not start; the route's status says why.
+    let searchStatus = null;
+    if (!body.result_set_id && body.route_key) {
+      try {
+        searchStatus = (await accountRequest(ctx, customerPaths.evalsStatus(body.route_key))).search_status ?? null;
+      } catch {
+        searchStatus = null;
+      }
+    }
+    return render.renderEvalsApprove(body, searchStatus);
   }
   return unknown(ctx, "evals", sub);
 }

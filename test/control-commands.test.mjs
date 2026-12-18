@@ -47,19 +47,19 @@ test("account and admin token resolve order reject wrong scopes", async (t) => {
     saveAdminToken
   } = await import("../src/config.mjs");
 
-  assert.throws(() => assertAccountToken("br_live_runtime"), /Runtime API keys/);
+  assert.throws(() => assertAccountToken("br_live_runtime"), /API keys \(br_live_\) cannot authorize control-plane/);
   assert.throws(() => assertAccountToken("br_setup_repo"), /Repo setup\/read/);
   assert.throws(() => assertAccountToken("bradm_admin"), /Admin tokens cannot authorize account/);
-  assert.throws(() => assertAdminToken("br_ctrl_account"), /Account control tokens cannot authorize admin/);
+  assert.throws(() => assertAdminToken("br_ctrl_account"), /Account tokens cannot authorize admin/);
   assert.throws(() => assertAdminToken("br_setup_repo"), /Repo setup\/read/);
-  assert.throws(() => assertAdminToken("br_live_runtime"), /Runtime API keys/);
+  assert.throws(() => assertAdminToken("br_live_runtime"), /API keys \(br_live_\) cannot authorize admin/);
 
   assert.equal(resolveAccountToken(), null);
   assert.equal(resolveAdminToken(), null);
 
-  const accountPath = await saveAccountToken("br_ctrl_owner_only");
+  const accountPath = await saveAccountToken("br_ctrl_owner_only", "https://api.benchrouter.com");
   const adminPath = await saveAdminToken("bradm_owner_only");
-  assert.equal(resolveAccountToken().source, "config");
+  assert.equal(resolveAccountToken(undefined, "https://api.benchrouter.com").source, "config");
   assert.equal(resolveAdminToken().source, "config");
   assert.equal((await stat(accountPath)).mode & 0o777, 0o600);
   assert.equal((await stat(adminPath)).mode & 0o777, 0o600);
@@ -77,10 +77,10 @@ test("owner-only config rewrite forces mode 0600 over a permissive file", async 
   t.after(() => delete process.env.BENCHROUTER_CONFIG_DIR);
 
   const { saveAccountToken, assertOwnerFileMode } = await import("../src/config.mjs");
-  const target = await saveAccountToken("br_ctrl_first");
+  const target = await saveAccountToken("br_ctrl_first", "https://api.benchrouter.com");
   chmodSync(target, 0o644);
   assert.equal((await stat(target)).mode & 0o777, 0o644);
-  await saveAccountToken("br_ctrl_second");
+  await saveAccountToken("br_ctrl_second", "https://api.benchrouter.com");
   assert.equal(assertOwnerFileMode(target), 0o600);
   assert.equal(JSON.parse(await readFile(target, "utf8")).token, "br_ctrl_second");
 });
@@ -448,11 +448,11 @@ test("token namespaces stay strict across every control command group", async ()
 
   const account = await runCli(["proposals", "list", "--admin-token", "br_ctrl_wrong_scope"]);
   assert.equal(account.status, 1);
-  assert.match(account.stderr, /Account control tokens cannot authorize admin commands/);
+  assert.match(account.stderr, /Account tokens cannot authorize admin commands/);
 
   const runtime = await runCli(["keys", "list", "--account-token", "br_live_runtime"]);
   assert.equal(runtime.status, 1);
-  assert.match(runtime.stderr, /Runtime API keys cannot authorize control-plane commands/);
+  assert.match(runtime.stderr, /API keys \(br_live_\) cannot authorize control-plane commands/);
 
   const setup = await runCli(["admin", "keys", "list", "--admin-token", "br_setup_repo"]);
   assert.equal(setup.status, 1);

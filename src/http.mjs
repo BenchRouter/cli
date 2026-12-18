@@ -17,10 +17,10 @@ export function defaultApiUrl(value) {
   return String(value || DEFAULT_API_URL).replace(/\/+$/, "");
 }
 
-export function requireAccountCredential(explicitToken) {
+export function requireAccountCredential(explicitToken, apiUrl) {
   let credential;
   try {
-    credential = resolveAccountToken(explicitToken);
+    credential = resolveAccountToken(explicitToken, apiUrl);
   } catch (error) {
     throw new Error(error instanceof Error ? error.message : "Could not read account credentials.");
   }

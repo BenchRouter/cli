@@ -1,0 +1,353 @@
+{
+  "ok": true,
+  "route_key": "onboarding-timed-run-2/ticket-triage-timed-run-2",
+  "view_id": "production",
+  "label": "your eval, version evv_f66d4bdf963a4699bcf729437507011c",
+  "version": "evv_f66d4bdf963a4699bcf729437507011c",
+  "current_version": "evv_f66d4bdf963a4699bcf729437507011c",
+  "serving_model": "openai/gpt-5.4-mini",
+  "incumbent": "openai/gpt-5.4-mini",
+  "best_available": null,
+  "chain": [],
+  "hosted_eval": true,
+  "no_case_passed": false,
+  "no_pass_failure": null,
+  "not_tested_yet": [
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "reason": "Queued in the search: position 5; the search tests 4 new models per step.",
+      "queued_position": 5,
+      "next_command": null
+    },
+    {
+      "model": "z-ai/glm-5.3-flash",
+      "reason": "Queued in the search: position 6; the search tests 4 new models per step.",
+      "queued_position": 6,
+      "next_command": null
+    },
+    {
+      "model": "qwen/qwen4-35b-a3b",
+      "reason": "Queued in the search: position 7; the search tests 4 new models per step.",
+      "queued_position": 7,
+      "next_command": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214:tee",
+      "reason": "Queued in the search: position 8; the search tests 4 new models per step.",
+      "queued_position": 8,
+      "next_command": null
+    },
+    {
+      "model": "reflection/beam-1.0-501b-a23b",
+      "reason": "Queued in the search: position 9; the search tests 4 new models per step.",
+      "queued_position": 9,
+      "next_command": null
+    },
+    {
+      "model": "anthropic/claude-haiku-5.5",
+      "reason": "Queued in the search: position 10; the search tests 4 new models per step.",
+      "queued_position": 10,
+      "next_command": null
+    },
+    {
+      "model": "baidu/ernie-light-dt-1.0-intl",
+      "reason": "above baseline eval-efficiency boundary",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "inclusionai/ling-2.6-flash",
+      "reason": "readiness_gap:no_available_routing_target",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "inclusionai/ling-3.0-tiny",
+      "reason": "readiness_gap:no_available_routing_target",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "scaledown/extract",
+      "reason": "control_unsupported:response_format",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "scaledown/summarize",
+      "reason": "control_unsupported:response_format",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "z-ai/glm-5.3-flash:batch",
+      "reason": "target_execution_mode_unsupported:batch",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "openai/gpt-oss-20b:batch",
+      "reason": "target_execution_mode_unsupported:batch",
+      "queued_position": null,
+      "next_command": null
+    },
+    {
+      "model": "google/gemini-2.5-flash",
+      "reason": "reasoning_default_unverified",
+      "queued_position": null,
+      "next_command": null
+    }
+  ],
+  "quality_tie": null,
+  "quality_metric": null,
+  "pending_baseline": null,
+  "models": [
+    {
+      "model": "bytedance-seed/seed-2-1-turbo",
+      "pass_rate": null,
+      "quality_score": null,
+      "quality_metric": null,
+      "cases": 0,
+      "pass_count": null,
+      "run_cost_usd": null,
+      "p95_latency_ms": null,
+      "role": null,
+      "outcome": "untested",
+      "eligible_rank": null,
+      "measured_version": null,
+      "untested_reason": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "pass_rate": null,
+      "quality_score": null,
+      "quality_metric": null,
+      "cases": 0,
+      "pass_count": null,
+      "run_cost_usd": null,
+      "p95_latency_ms": null,
+      "role": null,
+      "outcome": "untested",
+      "eligible_rank": null,
+      "measured_version": null,
+      "untested_reason": null
+    },
+    {
+      "model": "nex-agi/nex-ic",
+      "pass_rate": null,
+      "quality_score": null,
+      "quality_metric": null,
+      "cases": 0,
+      "pass_count": null,
+      "run_cost_usd": null,
+      "p95_latency_ms": null,
+      "role": null,
+      "outcome": "untested",
+      "eligible_rank": null,
+      "measured_version": null,
+      "untested_reason": null
+    },
+    {
+      "model": "openai/gpt-5.4-mini",
+      "pass_rate": null,
+      "quality_score": null,
+      "quality_metric": null,
+      "cases": 0,
+      "pass_count": null,
+      "run_cost_usd": null,
+      "p95_latency_ms": null,
+      "role": "best",
+      "outcome": "untested",
+      "eligible_rank": null,
+      "measured_version": null,
+      "untested_reason": null
+    },
+    {
+      "model": "particle-ai/particle-1",
+      "pass_rate": null,
+      "quality_score": null,
+      "quality_metric": null,
+      "cases": 0,
+      "pass_count": null,
+      "run_cost_usd": null,
+      "p95_latency_ms": null,
+      "role": null,
+      "outcome": "untested",
+      "eligible_rank": null,
+      "measured_version": null,
+      "untested_reason": null
+    }
+  ],
+  "results_state": "final",
+  "eval": {
+    "cases": 8,
+    "scorer": "field_match@1",
+    "summary": "A case passes when `label` and `priority` equal the expected value."
+  },
+  "selection_rule": "No model qualifies yet: every gate compares against your baseline model, and it has no measured results on this eval.",
+  "gate_reference": {
+    "kind": "none",
+    "baseline_model": "openai/gpt-5.4-mini",
+    "latency_limit": null,
+    "latency_ms": null,
+    "cost_usd": null
+  },
+  "search_status": {
+    "state": "searching",
+    "eligible": {
+      "count": 0,
+      "target": 4
+    },
+    "waiting": null,
+    "result_set": {
+      "id": "erset_cdfeec7e849f4bd4907b71db352c41ed",
+      "decided_result_set_id": null,
+      "stop_reason": null,
+      "held_models": 0,
+      "reused_models": 0,
+      "measured_models": 0,
+      "executable_replay": null
+    },
+    "models": [
+      {
+        "model": "openai/gpt-5.4-mini",
+        "roles": [
+          "baseline",
+          "serving"
+        ],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "queued",
+        "reason": null,
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "bytedance-seed/seed-2-1-turbo",
+        "roles": [],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "queued",
+        "reason": null,
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "deepseek/deepseek-v4.1-flash-1214",
+        "roles": [],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "queued",
+        "reason": null,
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "nex-agi/nex-ic",
+        "roles": [],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "queued",
+        "reason": null,
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "particle-ai/particle-1",
+        "roles": [],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "queued",
+        "reason": null,
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "aion-labs/aion-3.0-mini",
+        "roles": [],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "not_comparable",
+        "reason": "Queued in the search: position 91; the search tests 4 new models per step.",
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "aion-labs/aion-3.5-mini",
+        "roles": [],
+        "score": null,
+        "quality_metric": null,
+        "pass_rate": null,
+        "cost_usd": null,
+        "p95_ms": null,
+        "verdict": "not_comparable",
+        "reason": "Queued in the search: position 49; the search tests 4 new models per step.",
+        "reused": false,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      }
+    ],
+    "next": [
+      {
+        "action": "search_continues",
+        "at": null,
+        "text": "The search continues tranche by tranche until it reaches the target or runs out of challengers."
+      }
+    ],
+    "summary": "Searching: 0 of 4 eligible, 5 queued"
+  },
+  "polling": true,
+  "spend_usd": 0
+}

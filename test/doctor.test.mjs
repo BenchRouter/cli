@@ -97,7 +97,7 @@ test("doctor skips manifest rules without credentials and never sends runtime or
     BENCHROUTER_API_KEY: "br_test_unused", BENCHROUTER_ADMIN_TOKEN: "bradm_unused"
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(result.stdout.split("\n").includes("doctor skipped (matters for this repo): manifest rules not checked (no credential); run `npx --yes benchrouter@latest login`"));
+  assert.ok(result.stdout.split("\n").includes("doctor skipped (matters for this repo): manifest rules not checked (no credential); run `npx --yes benchrouter@latest setup`"));
   assert.equal(proxy.requests.length, 0);
 });
 
@@ -126,8 +126,8 @@ test("doctor prefers a saved account login over an explicit setup key", { timeou
   const root = await createTargetRepo(t, { codeRefText: "const model = 'incumbent';" });
   const configDir = path.join(root, ".test-config");
   await mkdir(configDir);
-  await writeFile(path.join(configDir, "account.json"), JSON.stringify({ token: "br_ctrl_saved" }), { mode: 0o600 });
   const proxy = await startFixtureProxy(t, { status: 200, body: acceptedManifest });
+  await writeFile(path.join(configDir, "account.json"), JSON.stringify({ token: "br_ctrl_saved", api_origin: proxy.url }), { mode: 0o600 });
   const result = await runManifestDoctor(root, proxy.url, {}, ["--setup-key", "br_setup_unused"]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(proxy.requests.length, 1);
@@ -142,7 +142,7 @@ for (const status of [400, 401, 403, 413, 503]) {
     assert.equal(result.status, status === 503 ? 0 : 1, result.stderr);
     const output = result.stdout + result.stderr;
     if (status === 401 || status === 403) {
-      assert.ok(output.includes("doctor failed: manifest check: this credential cannot check this repo; run benchrouter login or use the repo's setup key"));
+      assert.ok(output.includes("doctor failed: manifest check: this credential cannot check this repo; run `npx --yes benchrouter@latest setup` or use the repo's setup key"));
     } else if (status === 503) {
       assert.ok(output.includes("doctor skipped (matters for this repo): manifest check: BenchRouter is unavailable or the request failed; retry later"));
     } else {
@@ -634,7 +634,7 @@ test("doctor --full runs the default-branch and readiness checks and says nothin
 
   const partial = await runCli(["doctor", "--output-dir", root, "--api-url", server.url, "--repo", "example/app"], root, env);
   assert.equal(partial.status, 0, partial.stderr);
-  assert.match(partial.stdout, /doctor skipped \(matters for this repo\): manifest rules not checked \(no credential\); run `npx --yes benchrouter@latest login`/);
+  assert.match(partial.stdout, /doctor skipped \(matters for this repo\): manifest rules not checked \(no credential\); run `npx --yes benchrouter@latest setup`/);
   assert.equal(partial.stdout.trimEnd().split("\n").at(-1), "Left to do: kit 0.1.0 · 1 route OK · run doctor --full for 3 skipped checks that matter");
 
   const full = await runCli(["doctor", "--full", "--output-dir", root, "--api-url", server.url, "--repo", "example/app"], root,
@@ -696,7 +696,7 @@ test("doctor --full fails a check it cannot run and refuses to skip the workflow
 
   const signedOut = await runCli(["doctor", "--full", "--output-dir", root, "--api-url", server.url, "--repo", "example/app"], root, env);
   assert.equal(signedOut.status, 1);
-  assert.match(signedOut.stderr, /doctor failed: production readiness: not checked without a login; run `npx --yes benchrouter@latest login`/);
+  assert.match(signedOut.stderr, /doctor failed: production readiness: not checked without a login; run `npx --yes benchrouter@latest setup`/);
   assert.match(signedOut.stderr.trimEnd().split("\n").at(-1), /^Left to do: kit 0\.1\.0 · 1 route · fix 2 failed checks$/);
   assert.equal(server.seen.length, 0);
 
@@ -809,7 +809,7 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!result.stdout.includes("br_live_runtime_fixture_for_cli_tests"));
   assert.ok(!result.stderr.includes("br_live_runtime_fixture_for_cli_tests"));
-  assert.ok(result.stdout.includes("Runtime key br_live_runtime_… saved to .benchrouter/runtime-key."));
+  assert.ok(result.stdout.includes("API key br_live_runtime_… saved to .benchrouter/runtime-key."));
   assert.ok(result.stdout.includes("gh secret set OPENAI_API_KEY < .benchrouter/runtime-key"));
   assert.ok(result.stdout.includes("vercel env add OPENAI_API_KEY production --sensitive < .benchrouter/runtime-key"));
   assert.ok(result.stdout.includes("fly secrets import"));
@@ -1571,7 +1571,7 @@ test("init completes evaluation files when its runtime key was already provision
   );
 
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Runtime key already issued.*Reuse the stored product key/);
+  assert.match(result.stdout, /API key already issued.*Reuse the stored API key/);
   assert.match(result.stdout, /Do not restart setup to recover a key/);
   assert.equal(existsSync(path.join(root, ".benchrouter/README.md")), true);
   assert.equal(setupServer.requests.length, 2);
@@ -1609,7 +1609,7 @@ test("upgrade in JSON mode without --yes refuses with its plan and applies nothi
     "--route", routeId, "--api-url", server.url, "--output-dir", root, "--json"
   ], root);
   assert.equal(signedOut.status, 1);
-  assert.match(signedOut.stderr, /npx --yes benchrouter@latest login/);
+  assert.match(signedOut.stderr, /npx --yes benchrouter@latest setup/);
   assert.equal(server.requests.length, 0);
 
   const token = await runCli([
@@ -1695,7 +1695,7 @@ test("init with the CLI login sends it as the bearer and needs a repository", as
 
   const signedOut = await runCli(["init", "--repo", "example/app", ...route], root);
   assert.equal(signedOut.status, 1);
-  assert.match(signedOut.stderr, /Not signed in\. Run `npx --yes benchrouter@latest login`, then rerun init/);
+  assert.match(signedOut.stderr, /Not signed in\. Run `npx --yes benchrouter@latest setup`, then rerun init/);
   assert.equal(setupServer.requests.length, 0);
 
   const loggedIn = await runCli(["init", "--repo", "example/app", ...route], root, { BENCHROUTER_ACCOUNT_TOKEN: "br_ctrl_init" });

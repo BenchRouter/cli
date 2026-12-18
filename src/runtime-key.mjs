@@ -23,7 +23,7 @@ export function runtimeKeyInstructions(prefix, outputDir, apiKeyEnv) {
   const source = file === RUNTIME_KEY_PATH ? file : "'" + file.replaceAll("'", "'\\''") + "'";
   const name = apiKeyEnv ?? "BENCHROUTER_API_KEY";
   return [
-    `Runtime key ${prefix}… saved to ${source}.`,
+    `API key ${prefix}… saved to ${source}.`,
     ...(apiKeyEnv ? [] : [`${name} is a placeholder. Replace it with the API key variable your app reads.`]),
     "Choose the command for your app's secret store:",
     `  gh secret set ${name} < ${source}`,

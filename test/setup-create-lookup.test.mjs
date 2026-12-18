@@ -146,8 +146,8 @@ test("setup create with both ids skips the lookup", { timeout: 4900 }, async (t)
 test("init uses the setup create key for that repository with a login present and honors an explicit key", async (t) => {
   const config = await isolatedConfig(t);
   const account = "br_ctrl_recorded_fixture";
-  await writeFile(path.join(config, "account.json"), JSON.stringify({ token: account }), { mode: 0o600 });
   const api = await server(t, { repos: recordedRepos });
+  await writeFile(path.join(config, "account.json"), JSON.stringify({ token: account, api_origin: api.url }), { mode: 0o600 });
   const repo = "example/exampleapp";
   const create = await runCli(t, ["setup", "create", "--repo", repo, "--yes", "--json", "--api-url", api.url], config);
   assert.equal(create.status, 0, create.stderr);

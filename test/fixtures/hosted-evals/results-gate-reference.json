@@ -1,0 +1,227 @@
+{
+  "ok": true,
+  "route_key": "timeywimey/voice-places",
+  "view_id": "production",
+  "label": "your eval, version 7a88d88b1b233f172ddc71127b114dfc3f102438",
+  "version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+  "current_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+  "serving_model": "qwen/qwen4-35b-a3b:tee",
+  "incumbent": "anthropic/claude-haiku-4.5",
+  "best_available": "qwen/qwen4-35b-a3b:tee",
+  "chain": [
+    "qwen/qwen4-35b-a3b:tee",
+    "mistralai/voxtral-small-24b-2507",
+    "deepseek/deepseek-v4.1-flash-1214",
+    "microsoft/phi-4",
+    "anthropic/claude-haiku-4.5"
+  ],
+  "hosted_eval": false,
+  "no_case_passed": false,
+  "no_pass_failure": null,
+  "not_tested_yet": [],
+  "quality_tie": {
+    "count": 6,
+    "score": 1,
+    "message": "Your eval doesn't separate the top 6 models. They all scored 100%, so BenchRouter picked on cost and latency. To let quality decide, add harder cases in a PR. A PR eval scores them across the catalog and doesn't change what the route serves until you merge."
+  },
+  "quality_metric": null,
+  "pending_baseline": null,
+  "models": [
+    {
+      "model": "qwen/qwen4-35b-a3b:tee",
+      "pass_rate": 1,
+      "quality_score": 1,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 10,
+      "run_cost_usd": 0.000654,
+      "p95_latency_ms": 2960,
+      "role": "best",
+      "outcome": "eligible",
+      "eligible_rank": 1,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "mistralai/voxtral-small-24b-2507",
+      "pass_rate": 1,
+      "quality_score": 1,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 10,
+      "run_cost_usd": 0.000815,
+      "p95_latency_ms": 1475,
+      "role": "previous",
+      "outcome": "eligible",
+      "eligible_rank": 2,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1214",
+      "pass_rate": 1,
+      "quality_score": 1,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 10,
+      "run_cost_usd": 0.000983,
+      "p95_latency_ms": 1041,
+      "role": null,
+      "outcome": "eligible",
+      "eligible_rank": 3,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "microsoft/phi-4",
+      "pass_rate": 1,
+      "quality_score": 1,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 10,
+      "run_cost_usd": 0.001097,
+      "p95_latency_ms": 1269,
+      "role": null,
+      "outcome": "eligible",
+      "eligible_rank": 4,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "openai/gpt-6-luna",
+      "pass_rate": 1,
+      "quality_score": 1,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 10,
+      "run_cost_usd": 0.000464,
+      "p95_latency_ms": 21522,
+      "role": null,
+      "outcome": "too_slow",
+      "eligible_rank": null,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "anthropic/claude-haiku-4.5",
+      "pass_rate": 1,
+      "quality_score": 1,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 10,
+      "run_cost_usd": 0.020903,
+      "p95_latency_ms": 2983,
+      "role": "baseline",
+      "outcome": "baseline",
+      "eligible_rank": null,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "upstage/solar-mini-4-5",
+      "pass_rate": 0.9,
+      "quality_score": 0.9,
+      "quality_metric": null,
+      "cases": 10,
+      "pass_count": 9,
+      "run_cost_usd": 0.000153,
+      "p95_latency_ms": 733,
+      "role": null,
+      "outcome": "low_pass_rate",
+      "eligible_rank": null,
+      "measured_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
+      "untested_reason": null
+    },
+    {
+      "model": "allenai/olmo-3-32b-think",
+      "pass_rate": null,
+      "quality_score": null,
+      "quality_metric": null,
+      "cases": 0,
+      "pass_count": null,
+      "run_cost_usd": null,
+      "p95_latency_ms": null,
+      "role": null,
+      "outcome": "untested",
+      "eligible_rank": null,
+      "measured_version": null,
+      "untested_reason": "No serving endpoint now."
+    }
+  ],
+  "gate_reference": {
+    "kind": "baseline",
+    "baseline_model": "anthropic/claude-haiku-4.5",
+    "latency_limit": null,
+    "latency_ms": 2983,
+    "cost_usd": 0.020903
+  },
+  "search_status": {
+    "state": "done_target_met",
+    "eligible": {
+      "count": 5,
+      "target": 4
+    },
+    "waiting": null,
+    "result_set": {
+      "id": "erset_b121c38c31e14c52884bbf7b025c5cc5",
+      "decided_result_set_id": "erset_b121c38c31e14c52884bbf7b025c5cc5",
+      "stop_reason": "eligible_target_reached",
+      "held_models": 0,
+      "reused_models": 16,
+      "measured_models": 122,
+      "executable_replay": null
+    },
+    "models": [
+      {
+        "model": "qwen/qwen4-35b-a3b:tee",
+        "roles": [
+          "serving"
+        ],
+        "score": 1,
+        "quality_metric": null,
+        "pass_rate": 1,
+        "cost_usd": 0.000654,
+        "p95_ms": 2960,
+        "verdict": "eligible",
+        "reason": "eligible",
+        "reused": true,
+        "eligible_rank": 1,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      },
+      {
+        "model": "anthropic/claude-haiku-4.5",
+        "roles": [
+          "baseline"
+        ],
+        "score": 1,
+        "quality_metric": null,
+        "pass_rate": 1,
+        "cost_usd": 0.020903,
+        "p95_ms": 2983,
+        "verdict": "baseline",
+        "reason": "baseline",
+        "reused": true,
+        "eligible_rank": null,
+        "comparison_only": false,
+        "breaker": null,
+        "started_at": null,
+        "artifacts_url": null,
+        "executable_replay": null
+      }
+    ],
+    "next": [
+      {
+        "action": "background_coverage",
+        "at": "2026-12-19T00:17:00.000Z",
+        "text": "Background coverage checks one more challenger at the next batch."
+      }
+    ],
+    "summary": "Done: 5 eligible, more than the target of 4"
+  },
+  "polling": false,
+  "spend_usd": 0.880227
+}

@@ -17,7 +17,7 @@ const ADMIN_FLAGS = `  --admin-token bradm_...      Defaults to BENCHROUTER_ADMI
 const DATABRICKS_CONNECT_USAGE = `Usage:
   benchrouter databricks connect --host <url> --catalog <catalog> --schema <schema> [options]
 
-Uses your local Databricks OAuth login and BenchRouter control-token login.
+Uses your local Databricks OAuth login and BenchRouter account token login.
 Supports user (U2M) and service principal (M2M) OAuth logins.
 The Databricks login token stays in memory on this machine. PAT logins are refused.
 Connect writes the poll key, applies REST grants and heal, and starts the agent job.
@@ -119,8 +119,9 @@ ${ACCOUNT_FLAGS}`,
   benchrouter login [--name text] [--expires-in-days 90]
 
 Creates a short-lived authorization request, opens BenchRouter in your browser,
-and waits for you to approve one account. The browser never receives the token.
-The CLI saves the token atomically in private local config and proves the account.
+and waits for you to approve one account. The browser never receives the account
+token. The CLI saves it atomically in private local config and proves the account.
+A coding agent should run \`benchrouter setup\` instead: it does not wait.
 
 Options:
   --name <text>                Token name shown in the browser. Defaults to CLI login.
@@ -142,7 +143,7 @@ ${ACCOUNT_FLAGS}`,
 
 Shows the account page of the website and your role. An owner also sees the balance,
 free credit, spend, savings, auto-reload (with a paused reload's last error),
-endpoint key prefixes (never full keys) and GitHub installations. --json adds the
+API key prefixes (never full keys) and GitHub installations. --json adds the
 recent ledger, top-up limits and products.
 
 Options:
@@ -220,9 +221,9 @@ ${ACCOUNT_FLAGS}`,
   benchrouter keys enable <key-id>
   benchrouter keys revoke <key-id>
 
-These manage runtime API keys (br_live_...). A key belongs to one group
+These manage API keys (br_live_...). A key belongs to one group
 (product_id) and calls every route of that group. A group can have several active
-keys at the same time, and each one works. Runtime keys do not expire.
+keys at the same time, and each one works. API keys do not expire.
 
 To rotate a key without downtime:
   1. keys create --product-id <id>, and deploy the new key to the application host.
@@ -240,7 +241,7 @@ ${ACCOUNT_FLAGS}  --yes, -y                    Skip confirmation for create, dis
   benchrouter keys list [--product-id <id>]
 
 Lists non-secret key metadata from GET /v1/dashboard/summary. To identify a key
-used by an app, privately compare the start of its stored runtime key with the
+used by an app, privately compare the start of its stored API key with the
 displayed prefix (the prefix field in --json). The list never shows a full key.
 
 Options:
@@ -391,15 +392,31 @@ github_access.synced_at, stale_at and age_seconds. repos refresh renews the copy
 Options:
 ${ACCOUNT_FLAGS}`,
   setup: `Usage:
+  npx --yes benchrouter@latest setup
   benchrouter setup status [--repo owner/repo]
   benchrouter setup create [--repo owner/repo] [--intent initial|new_route]
   benchrouter setup session show <session-id>
   benchrouter setup approve <approval-id|approval-link> [--model <model-id>] [--yes]
 
-create returns a one-time secret. The CLI prints it once and never saves it.
+setup with no subcommand is the start for a coding agent. It never waits for the browser.
+Without a login it prints an approval link and exits; show the link to the user, and run
+setup again after the user approves. The second run finishes the sign-in. With a login it
+prints the guide for the first step. Run it as many times as you need.
+
+create saves a setup key for one repository in private local config.
 
 Options:
+  --no-open                    Print the approval link without opening a browser.
 ${ACCOUNT_FLAGS}  --yes, -y
+`,
+  guide: `Usage:
+  benchrouter guide [start|fast-eval|github-eval|switch|keep-current]
+
+Prints BenchRouter's instructions for a coding agent at one stage. With no stage,
+lists the stages. Needs no login.
+
+Options:
+  --api-url <url>              Defaults to https://api.benchrouter.com.
 `,
   "setup status": `Usage:
   benchrouter setup status [--repo owner/repo]
@@ -598,7 +615,7 @@ ${ACCOUNT_FLAGS}`,
   benchrouter evals list <route-key>
   benchrouter evals status <route-key> [--pr <number>] [--all] [--wait]
   benchrouter evals wait <route-key> [--pr <number>] [--head <sha>] [--timeout <duration>] [--interval <duration>] [--all] [--quiet] [--json]
-  benchrouter evals results <route-key> [--pr <number>]
+  benchrouter evals results <route-key> [--pr <number>] [--all]
   benchrouter evals model <route-key> <model-id> [--pr <number>]
   benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
   benchrouter evals overview
@@ -607,7 +624,6 @@ ${ACCOUNT_FLAGS}`,
   benchrouter evals draft --from <file> [options]
   benchrouter evals draft --name <text> --cases <cases.jsonl> --scorer <scorer.json> --group <name>
   benchrouter evals draft ... --group-id <id>
-  benchrouter evals draft ... --route <route-key> --parent-version <version>
   benchrouter evals approve <draft-id> --card <card-hash> [--yes]
   benchrouter evals run <route-key> --model <model-id>
   benchrouter evals run <route-key> --full-refresh
@@ -673,17 +689,22 @@ Options:
   --wait                Wait for a decision. The following four flags require --wait.
 ${WAIT_FLAGS}${ACCOUNT_FLAGS}`,
   "evals results": `Usage:
-  benchrouter evals results <route-key> [--pr <number>]
+  benchrouter evals results <route-key> [--pr <number>] [--all]
 
 Shows the route's eval results: the view read, the search status, the best available
 model, the best-available chain down to the incumbent, a note when several models tie on
 quality, and each measured model's pass rate, run cost, p95 latency and verdict. --pr
 reads an open PR's preview: its own search and results, so you can judge candidate cases
 before merging. Without --pr it reads the route page's default view, which is the first
-PR's preview while production has no results. --json returns every model and view_id.
+PR's preview while production has no results. While the search runs and no model is
+measured yet, the first lines say so and give the wait command. Of the models not tested
+yet it shows the next three in the queue and counts the rest. --all lists every queued
+model and every catalog model that cannot run on this route, grouped by reason. --json
+returns every model and view_id.
 
 Options:
   --pr <number>
+  --all                 List every queued model and every model that cannot run on this route.
 ${ACCOUNT_FLAGS}`,
   "evals model": `Usage:
   benchrouter evals model <route-key> <model-id> [--pr <number>]
@@ -742,12 +763,14 @@ ${ACCOUNT_FLAGS}`,
 Drafts a hosted eval and prints its approval card and cost estimate.
 For a new route, use --group <name> to create a group (up to 80 characters),
 or --group-id <id> to use a group with no linked repository (see groups list).
-For a new version, edit the JSON from evals pull and pass it to --from.
-Flags override file fields. A draft must use the current version as its parent.
-For a historical pull, get the current ID from evals versions and run:
-  benchrouter evals draft --from eval.json --parent-version <current-version-id>
-Use --cases to replace all cases with a JSONL file.
-Use group flags only for new routes.
+
+To change the eval of an existing route:
+  benchrouter evals pull <route-key> --out eval.json
+  (edit the cases or scorer in eval.json)
+  benchrouter evals draft --from eval.json
+  benchrouter evals approve <draft-id> --card <card-hash> --yes
+The file records its route and parent version. Flags override file fields; for
+example, --cases replaces all cases with a JSONL file. Use group flags only for new routes.
 
 Cases file (one JSON object per line, up to 250 cases):
   {"id":"ticket-1","input":{"messages":[{"role":"user","content":"Label this ticket"}],"response_format":{"type":"json_object"}},"reference_output":{"label":"billing"}}
@@ -798,8 +821,9 @@ Options:
                        app yet, omit this flag to get a proposed starting model.
   --group <name>
   --group-id <id>
-  --route <route-key>
-  --parent-version <version>
+  --route <route-key>    Taken from the --from file; use it only without --from.
+  --parent-version <version>  Taken from the --from file. Pass it only after a
+                       historical pull: the current version ID from evals versions.
   --request-id <text>   a repeat with the same id returns the same draft
 ${ACCOUNT_FLAGS}`,
   "evals approve": `Usage:
@@ -1031,7 +1055,8 @@ export function resolveControlUsageName(positional) {
 }
 
 export function topLevelControlUsageLines() {
-  return `  benchrouter login [--name text] [--expires-in-days 90]
+  return `  benchrouter guide [stage]                 (instructions for a coding agent)
+  benchrouter login [--name text] [--expires-in-days 90]
   benchrouter feedback [--kind question|doc_gap|bug|other] [--json] "<message>"
   benchrouter account show|token save [--json]
   benchrouter billing show|activity|statement [--json]
@@ -1040,6 +1065,7 @@ export function topLevelControlUsageLines() {
   benchrouter keys list|create|disable|enable|revoke [--json]
   benchrouter repos list|refresh [--json]   (refresh fixes repo_access_stale)
   benchrouter groups list [--json]
+  benchrouter setup                         (sign in and print the first guide; never waits)
   benchrouter setup status|create|session show|approve [--json]
   benchrouter routes list [--repo owner/repo] [--json]
   benchrouter routes show|catalog|activity|startup-failures|create|pin|archive|unarchive [--json]

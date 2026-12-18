@@ -15,6 +15,29 @@ npm has a newer `latest`. An installed copy does not update itself, so run
 
 ## Quick start
 
+Paste this line into Claude Code or Codex, inside your repository:
+
+```text
+Set up BenchRouter in this repo. Run `npx --yes benchrouter@latest setup` and follow what it prints.
+```
+
+The agent runs:
+
+```bash
+npx --yes benchrouter@latest setup
+```
+
+`setup` never waits for the browser. Without a login it prints an approval link
+and exits. The agent shows you the link. After you approve, the agent runs
+`setup` again: the second run finishes the sign-in and prints the guide for the
+first step. The login lasts 90 days on that computer. `benchrouter guide` lists
+the other stages, and `benchrouter guide <stage>` prints one.
+
+If a sandbox blocks the network or the private config directory
+(`~/.config/benchrouter`), `setup` prints one line that names what to allow.
+
+To set up a repository by hand with the GitHub path:
+
 ```bash
 npx --yes benchrouter@latest login
 npx --yes benchrouter@latest init --route product/route --name "Route Name" --incumbent-model provider/model --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
@@ -183,7 +206,7 @@ Before the first reference run there is no measured spend, so only
 `max_cost_per_call_usd` as unknown fields. The generated workflow runs `argv` without a shell. It receives only
 the declared customer secrets and the scoped BenchRouter eval contract.
 
-A setup key is scoped to one GitHub repository. Get it from `setup create` or the signed-in BenchRouter setup page. When init creates a runtime key, it saves it
+A setup key is scoped to one GitHub repository. Get it from `setup create` or the signed-in BenchRouter setup page. When init creates an API key, it saves it
 to the Git-ignored `.benchrouter/runtime-key` with mode 0600 on Unix and prints
 only its prefix. On Windows, the file is not owner-restricted. Pass `--api-key-env OPENAI_API_KEY` or the name your app already uses.
 The CLI can also infer the name from an existing env example when it matches
@@ -306,7 +329,7 @@ families and `https://api.benchrouter.com` for `anthropic_messages`, because the
 Anthropic SDK adds its own `/v1/messages` path. A route without
 `call_site.api_family` gets no value; the checklist names the missing field.
 
-`doctor` defaults to evaluation checks. It does not require production wiring or a runtime key and never implicitly makes a provider call. Use `--phase activation --route product/route` to check one selected call site.
+`doctor` defaults to evaluation checks. It does not require production wiring or an API key and never implicitly makes a provider call. Use `--phase activation --route product/route` to check one selected call site.
 
 Both phases send the exact `.benchrouter/benchrouter.yml` text to the read-only
 server manifest check when the repo is known. Doctor prefers your account login
@@ -368,7 +391,7 @@ readiness. `--help` on either writes no file.
   writes the port to `.benchrouter/sidecar.port`. Leave it running and run the
   application tests in another shell with the call site's base URL variable set to
   `http://127.0.0.1:<port>/v1` (OpenAI families) or `http://127.0.0.1:<port>`
-  (`anthropic_messages`). The proxy needs `BENCHROUTER_API_KEY` (the runtime key).
+  (`anthropic_messages`). The proxy needs `BENCHROUTER_API_KEY` (the API key).
   It ignores the caller's `Authorization` and `x-api-key` headers. Capture has
   no stub upstream or non-forwarding mode. Model calls and extra samples spend
   your balance. They do not count as production traffic. Capture records cases
@@ -395,6 +418,8 @@ digest pins empty.
 ## Commands
 
 ```bash
+npx --yes benchrouter@latest setup
+benchrouter guide [start|fast-eval|github-eval|switch|keep-current]
 benchrouter init --help
 benchrouter upgrade [--repo owner/repo]
 benchrouter doctor [--full]
@@ -421,7 +446,7 @@ benchrouter routes list [--repo owner/repo]
 benchrouter routes show|catalog|activity|startup-failures|create|pin|archive|unarchive
 benchrouter evals list|run
 benchrouter evals status <route-key> [--pr <number>] [--all]
-benchrouter evals results <route-key> [--pr <number>]
+benchrouter evals results <route-key> [--pr <number>] [--all]
 benchrouter evals model <route-key> <model-id> [--pr <number>]
 benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
 benchrouter evals overview
@@ -450,7 +475,7 @@ the account, so the `routes` and `evals` commands need no `--repo`. The reposito
 reads (`status`, `frontier`, `failures`, `explain`) take `--repo`, or use the current
 git remote.
 
-To identify which runtime key an app uses, privately compare the start of the
+To identify which API key an app uses, privately compare the start of the
 app's stored key with the prefix shown by `keys list`. In JSON, use each
 `api_keys` entry's `prefix` field.
 
@@ -468,9 +493,24 @@ benchrouter evals versions support/triage --limit 10
 benchrouter evals pull support/triage --out eval.json
 # Edit the cases or scorer in eval.json.
 benchrouter evals draft --from eval.json
+benchrouter evals approve <draft-id> --card <card-hash> --yes
 ```
 
-Review the card and cost estimate. Run the approval command printed by the CLI.
+`evals draft` prints the card, the cost estimate and the exact approval command.
+`evals approve` says whether the first search started. When it did not, it says
+why (for example, the workspace has no funds) and what to run. It ends with
+`evals wait <route-key> --timeout 45s` and `evals results <route-key>`.
+
+`evals results` prints one row per measured model with its Quality (on your
+eval), Cost per run and Speed (p95 latency), and marks your current model. A
+rejected model names its limit when BenchRouter sends it, for example `too slow:
+p95 8.4 s against a limit of 4.4 s`. While the search runs and no model is measured
+yet, the first lines say so and give the `evals wait` command. Of the models not
+tested yet, it shows the next three in the queue and one count line each for the
+rest of the queue and for the catalog models that cannot run on this route.
+`--all` lists them all, the cannot-run models grouped by the server's reason.
+`evals case-output` prints a case's input, the expected answer and the
+scorer's reason beside the model's output when BenchRouter sends them.
 
 Use `--version evv_...` on pull to select an older version. The file records
 the pulled ID in `parent_version`. A new draft requires the **current** version
@@ -499,19 +539,21 @@ benchrouter admin keys list|revoke [--admin-token bradm_...]
 ```
 
 Run `benchrouter login` to authorize the CLI in your signed-in browser. The CLI
-keeps the verifier locally, waits for approval, receives the new `br_ctrl_`
-token directly, saves it in private local config, and proves the selected
+keeps the verifier locally, waits for approval, receives the new account token (`br_ctrl_`)
+directly, saves it in private local config, and proves the selected
 account. The browser URL contains only an opaque transaction ID. The raw token
 never appears in the URL, browser storage, terminal output, or logs.
 
 Account commands authenticate with a `br_ctrl_` account token
 (`--account-token`, then `BENCHROUTER_ACCOUNT_TOKEN`, then private local
 config). A command that needs it and finds none prints
-"Not signed in. Run `npx --yes benchrouter@latest login`". Proposal/admin
+"Not signed in. Run `npx --yes benchrouter@latest setup`". The saved login
+works only for the API origin it was made for; a login saved before the CLI
+recorded origins counts as made for `https://api.benchrouter.com`. Proposal/admin
 commands use a `bradm_` admin token (`--admin-token`, then
 `BENCHROUTER_ADMIN_TOKEN`, then private local config). `init` and the repo-read
 commands use the account login, or a repository setup key when one is passed.
-Runtime API keys never authorize control-plane commands.
+API keys never authorize control-plane commands.
 
 Mutations print their plan (`Plan: <action>: <details>`) and then prompt unless
 `--yes`. A shell that cannot answer a prompt, and JSON mode, print the plan,
@@ -532,7 +574,7 @@ Pass exactly one of `--group <name>` or `--group-id <id>`. `--group-slug <slug>`
 requires `--group`. Slugs default to the names. Creating a new group requires an
 account owner. The request sends `group: {name, slug?}` or `group_id`.
 The response keeps the internal `product` field and reports `group_created`.
-To create a runtime key for the group, use `benchrouter keys create --product-id <id>`.
+To create an API key for the group, use `benchrouter keys create --product-id <id>`.
 That endpoint still requires `product_id`.
 
 `status` shows each route, incumbent, current best model, production wiring state,
@@ -553,7 +595,7 @@ frontier. Pass `--route` when a repository has more than one route.
 prints non-secret key metadata. Revocation is immediate: any application still
 using that key stops authenticating.
 
-A group can have several active runtime keys at once, so a rotation has no
+A group can have several active API keys at once, so a rotation has no
 downtime: `keys create --product-id <id>`, deploy the new key, then
 `keys disable <old-key-id>` (`keys enable` undoes it), then `keys revoke` when
 nothing uses the old key. By default, `keys create` stores the new key in
@@ -633,7 +675,7 @@ use owner-only mode `0600` on Unix. Set `BENCHROUTER_CONFIG_DIR` to move the ent
 configuration root. Tests and automation should always set this variable to a
 temporary directory.
 
-The CLI does not write runtime keys to disk. It never saves a setup token unless
+The CLI does not write API keys to disk. It never saves a setup token unless
 the user approves the write.
 
 ## Model IDs
@@ -645,7 +687,7 @@ model or remove the observed provider metadata. If a resolved incumbent cannot
 serve, open the server-provided browser approval page. Then rerun the exact same
 `init` command unchanged.
 
-`init` prepares evaluation files and refreshes the generated BenchRouter workflow so added routes receive their declared triggers and executable secret mappings. It preserves production call sites and existing env examples. Add the runtime key and endpoint configuration in the later activation patch.
+`init` prepares evaluation files and refreshes the generated BenchRouter workflow so added routes receive their declared triggers and executable secret mappings. It preserves production call sites and existing env examples. Add the API key and endpoint configuration in the later activation patch.
 
 ## Connect Databricks
 

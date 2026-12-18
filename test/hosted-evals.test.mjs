@@ -14,6 +14,8 @@ const overview = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-e
 const results = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results.json"), "utf8"));
 const modelLowPass = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/model-low-pass.json"), "utf8"));
 const resultsPrView = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-pr-view.json"), "utf8"));
+const resultsGateReference = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-gate-reference.json"), "utf8"));
+const resultsSearchRunning = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-search-running.json"), "utf8"));
 const caseOutput = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/case-output-archived.json"), "utf8"));
 const groups = JSON.parse(await readFile(path.join(testDir, "fixtures/routes/groups-list.json"), "utf8"));
 const groupRequired = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/draft-group-required.json"), "utf8"));
@@ -64,18 +66,19 @@ test("evals overview and results print the hosted-eval reads (MCP-001, EVAL-016)
     "Recorded eval spend: $0.71",
     "Next:",
     "  2026-10-28 18:17Z  Background coverage checks one more challenger at the next batch.",
-    "Serving: deepseek/deepseek-v4-flash; original model anthropic/claude-haiku-4.5",
+    "Serving: deepseek/deepseek-v4-flash; your current model anthropic/claude-haiku-4.5",
     "Best available: sao10k/l3-lunaris-8b",
     "Chain: sao10k/l3-lunaris-8b > mistralai/voxtral-small-24b-2507 > microsoft/phi-4 > meta-llama/llama-3.1-8b-instruct > openai/gpt-5.6-luna",
     "Models:",
-    "  sao10k/l3-lunaris-8b              pass 10/10 (1.000)  cost $0.0006  p95 1333ms  eligible #1 [previous]",
-    "  mistralai/voxtral-small-24b-2507  pass 10/10 (1.000)  cost $0.0008  p95 1262ms  eligible #2",
-    "  microsoft/phi-4                   pass 10/10 (1.000)  cost $0.0011  p95 1851ms  eligible #3",
-    "  meta-llama/llama-3.1-8b-instruct  pass 10/10 (1.000)  cost $0.0014  p95 806ms  eligible #4",
-    "  openai/gpt-6-luna                 pass 10/10 (1.000)  cost $0.0005  p95 21522ms  too_slow",
-    "  openai/gpt-5.6-luna               pass 10/10 (1.000)  cost $0.0014  p95 3424ms  baseline",
-    "  deepseek/deepseek-v4-flash        pass 10/10 (1.000)  cost $0.0029  p95 4485ms  too_slow [best]",
-    "  anthropic/claude-haiku-4.5        pass 10/10 (1.000)  cost $0.0209  p95 3144ms  too_expensive [original]",
+    "  Model                             Quality       Cost         Speed       Result",
+    "  sao10k/l3-lunaris-8b              10/10 passed  $0.0006/run  p95 1.3 s   eligible, rank 1 [previous]",
+    "  mistralai/voxtral-small-24b-2507  10/10 passed  $0.0008/run  p95 1.3 s   eligible, rank 2",
+    "  microsoft/phi-4                   10/10 passed  $0.0011/run  p95 1.9 s   eligible, rank 3",
+    "  meta-llama/llama-3.1-8b-instruct  10/10 passed  $0.0014/run  p95 806 ms  eligible, rank 4",
+    "  openai/gpt-6-luna                 10/10 passed  $0.0005/run  p95 21.5 s  too slow",
+    "  openai/gpt-5.6-luna               10/10 passed  $0.0014/run  p95 3.4 s   baseline",
+    "  deepseek/deepseek-v4-flash        10/10 passed  $0.0029/run  p95 4.5 s   too slow [serving]",
+    "  anthropic/claude-haiku-4.5        10/10 passed  $0.0209/run  p95 3.1 s   too expensive [your current model]",
     "1 model(s) not measured.",
     ""
   ].join("\n"));
@@ -96,7 +99,7 @@ test("evals results --pr reads that pull request's view and prints its quality t
   assert.ok(lines.includes("Best available: google/gemma-4-31b-it"), human.stdout);
   assert.ok(lines.includes("Chain: google/gemma-4-31b-it > particle-ai/particle-1 > google/gemini-3.8-flash"), human.stdout);
   assert.ok(lines.includes(resultsPrView.quality_tie.message), human.stdout);
-  assert.ok(lines.includes("Serving: inception/mercury-2.5; original model google/gemini-3.8-flash"), human.stdout);
+  assert.ok(lines.includes("Serving: inception/mercury-2.5; your current model google/gemini-3.8-flash"), human.stdout);
 
   const json = await runCli(["evals", "results", "iphonesize/comparison-copy", "--pr", "99", "--api-url", replay.url, ...token, "--json"]);
   assert.equal(json.status, 0, json.stderr);
@@ -121,6 +124,162 @@ test("evals results --pr lists why each unmeasured model has no result", async (
   assert.notEqual(at, -1, human.stdout);
   assert.equal(lines[at + 1], `  ${unmeasured[0].model}: Can't serve your request (response_format).`);
   assert.equal(lines.filter((line) => line.includes("Can't serve")).length, 1);
+});
+
+// gate_reference comes from a live capture; results_state, eval and selection_rule are contract
+// item 3, which the server sends after this capture, so the test adds them.
+test("evals results labels quality, cost and speed, marks the current model and names each rejection", async (t) => {
+  const recorded = resultsGateReference;
+  const contract = {
+    ...recorded,
+    results_state: "interim",
+    polling: true,
+    eval: { cases: 10, scorer: "field_match@1", summary: "A case passes when `place` equals the expected value." },
+    selection_rule: "The cheapest model that matches your current model's quality and stays within its latency limit ranks first."
+  };
+  const replay = await startServer(t, {
+    "GET /v1/hosted-evals/timeywimey%2Fvoice-places/results": contract,
+    "GET /v1/hosted-evals/timeywimey%2Fvoice-places/results?view=pr-1": { ...recorded, view_id: "pr-1" }
+  });
+  const human = await runCli(["evals", "results", "timeywimey/voice-places", "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const lines = human.stdout.split("\n");
+  assert.deepEqual(lines.slice(lines.indexOf("Next:") + 2, lines.indexOf("Next:") + 5), [
+    "The search is still running. These are the results so far.",
+    "Eval: 10 cases, scorer field_match@1. A case passes when `place` equals the expected value.",
+    `How the best model is chosen: ${contract.selection_rule}`
+  ]);
+  assert.deepEqual(lines.slice(lines.indexOf("Models:") + 1), [
+    "  Model                              Quality       Cost         Speed       Result",
+    "  qwen/qwen4-35b-a3b:tee             10/10 passed  $0.0007/run  p95 3.0 s   eligible, rank 1 [serving]",
+    "  mistralai/voxtral-small-24b-2507   10/10 passed  $0.0008/run  p95 1.5 s   eligible, rank 2 [previous]",
+    "  deepseek/deepseek-v4.1-flash-1214  10/10 passed  $0.0010/run  p95 1.0 s   eligible, rank 3",
+    "  microsoft/phi-4                    10/10 passed  $0.0011/run  p95 1.3 s   eligible, rank 4",
+    "  openai/gpt-6-luna                  10/10 passed  $0.0005/run  p95 21.5 s  too slow",
+    "  anthropic/claude-haiku-4.5         10/10 passed  $0.0209/run  p95 3.0 s   baseline [your current model]",
+    "  upstage/solar-mini-4-5             9/10 passed   $0.0002/run  p95 733 ms  below your current model",
+    "1 model(s) not measured.",
+    "  allenai/olmo-3-32b-think: No serving endpoint now.",
+    ""
+  ]);
+  const json = await runCli(["evals", "results", "timeywimey/voice-places", "--api-url", replay.url, ...token, "--json"]);
+  assert.deepEqual(JSON.parse(json.stdout), contract);
+
+  // Today's server sends none of the contract fields: the CLI prints no line for them.
+  const today = await runCli(["evals", "results", "timeywimey/voice-places", "--pr", "1", "--api-url", replay.url, ...token]);
+  assert.equal(today.status, 0, today.stderr);
+  assert.doesNotMatch(today.stdout, /still running\. These|^Eval:|How the best model/m);
+});
+
+// EVAL-004: a rejection names its limit only when gate_reference carries the server's effective
+// limit. The recorded capture has no such fields, so this case adds them and one too_expensive model.
+test("evals results names a rejection's limit when the server sends the effective limit", async (t) => {
+  const recorded = resultsGateReference;
+  const withLimits = {
+    ...recorded,
+    gate_reference: { ...recorded.gate_reference, effective_latency_limit_ms: 3281, effective_cost_limit_usd: 0.011 },
+    models: recorded.models.map((model) => model.model === "microsoft/phi-4"
+      ? { ...model, outcome: "too_expensive", eligible_rank: null, run_cost_usd: 0.013 }
+      : model)
+  };
+  const replay = await startServer(t, { "GET /v1/hosted-evals/timeywimey%2Fvoice-places/results": withLimits });
+  const human = await runCli(["evals", "results", "timeywimey/voice-places", "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const rows = human.stdout.split("\n");
+  assert.ok(rows.some((row) => row.startsWith("  openai/gpt-6-luna ") && row.endsWith("too slow: p95 21.5 s against a limit of 3.3 s")), human.stdout);
+  assert.ok(rows.some((row) => row.startsWith("  microsoft/phi-4 ") && row.endsWith("too expensive: $0.0130/run against a limit of $0.0110/run")), human.stdout);
+});
+
+// EVAL-011: right after approval a coding agent reads a short page: that the search runs, the wait
+// command, and counts instead of the catalog. --all lists the rest, grouped by the server's reason.
+test("evals results stays short while the search runs and lists the rest with --all", async (t) => {
+  const route = resultsSearchRunning.route_key;
+  const replay = await startServer(t, {
+    [`GET /v1/hosted-evals/${encodeURIComponent(route)}/results`]: resultsSearchRunning
+  });
+  const human = await runCli(["evals", "results", route, "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const lines = human.stdout.split("\n");
+  assert.deepEqual(lines.slice(0, 3), [
+    `${route} · ${resultsSearchRunning.label}`,
+    "The search is running. No model is measured yet.",
+    `Run next: benchrouter evals wait ${route} --timeout 45s`
+  ]);
+  // results_state says "final" while search_status says the search runs; the search status wins.
+  assert.equal(resultsSearchRunning.results_state, "final");
+  assert.deepEqual(lines.slice(lines.indexOf("Best available: none yet") + 1), [
+    "5 model(s) not measured.",
+    "6 queued.",
+    "8 catalog models cannot run on this route. Run with --all to list them.",
+    ""
+  ]);
+
+  const full = await runCli(["evals", "results", route, "--all", "--api-url", replay.url, ...token]);
+  assert.equal(full.status, 0, full.stderr);
+  const rest = full.stdout.split("\n");
+  assert.equal(rest[rest.indexOf("Queued (6):") + 1], "  deepseek/deepseek-v4.1-flash-1017: Queued in the search: position 5; the search tests 4 new models per step.");
+  const blocked = rest.slice(rest.indexOf("Cannot run on this route (8):") + 1, -1);
+  assert.deepEqual(blocked.filter((line) => !line.startsWith("    ")), [
+    "  above baseline eval-efficiency boundary (1):",
+    "  readiness_gap:no_available_routing_target (2):",
+    "  control_unsupported:response_format (2):",
+    "  target_execution_mode_unsupported:batch (2):",
+    "  reasoning_default_unverified (1):"
+  ]);
+  assert.equal(blocked.length, 13);
+});
+
+// EVAL-011: once a model is measured, the default page lists the next three queued models only.
+test("evals results lists the next three queued models and counts the rest", async (t) => {
+  const route = resultsSearchRunning.route_key;
+  const [first, ...others] = resultsSearchRunning.models;
+  const measured = {
+    ...resultsSearchRunning,
+    models: [{ ...first, pass_rate: 1, pass_count: 8, cases: 8, run_cost_usd: 0.0004, p95_latency_ms: 1200, outcome: "eligible", eligible_rank: 1 }, ...others]
+  };
+  const replay = await startServer(t, { [`GET /v1/hosted-evals/${encodeURIComponent(route)}/results`]: measured });
+  const human = await runCli(["evals", "results", route, "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const lines = human.stdout.split("\n");
+  assert.ok(lines.includes("The search is still running. These are the results so far."), human.stdout);
+  assert.deepEqual(lines.slice(lines.indexOf("Queued next:")), [
+    "Queued next:",
+    "  deepseek/deepseek-v4.1-flash-1017: position 5",
+    "  z-ai/glm-5.3-flash: position 6",
+    "  qwen/qwen4-35b-a3b: position 7",
+    "3 more queued.",
+    "8 catalog models cannot run on this route. Run with --all to list them.",
+    ""
+  ]);
+});
+
+test("evals case-output prints the input, the expected answer and the scorer's reason beside the output", async (t) => {
+  const run = "emrun_541d6bfe5b684ff6a1187503d7ed5347";
+  const withCase = {
+    ...caseOutput,
+    case_input: { messages: [{ role: "user", content: "Add the cafe on Main St" }] },
+    expected_output: { place: "Main St Cafe" },
+    scorer_reason: "place: expected \"Main St Cafe\", got \"Main Street\"."
+  };
+  const replay = await startServer(t, {
+    [`GET /v1/hosted-evals/timeywimey%2Fvoice-places/case-output?model_run_id=${run}&case_id=additive_preserves_existing`]: withCase
+  });
+  const output = await runCli(["evals", "case-output", "timeywimey/voice-places", "--run", run, "--case", "additive_preserves_existing", "--api-url", replay.url, ...token]);
+  assert.equal(output.status, 0, output.stderr);
+  const raw = caseOutput.raw_output.endsWith("\n") ? caseOutput.raw_output.slice(0, -1) : caseOutput.raw_output;
+  assert.equal(output.stdout, [
+    "Input:",
+    JSON.stringify(withCase.case_input, null, 2),
+    "",
+    "Expected:",
+    JSON.stringify(withCase.expected_output, null, 2),
+    "",
+    "Output:",
+    raw,
+    "",
+    `Scorer: ${withCase.scorer_reason}`,
+    ""
+  ].join("\n"));
 });
 
 test("evals results and evals model refuse an answer for a different view than --pr asked for", async (t) => {
@@ -158,9 +317,10 @@ test("evals model prints a model's failing cases and evals case-output prints an
     "  additive_preserves_existing      critical  assertion_failure: The case reported a failure. (output archived)"
   ]);
   assert.equal(lines[11], "  add_and_set_home_new_by_address            assertion_failure: The case reported a failure. (output archived)");
-  assert.deepEqual(lines.slice(-3), [
+  assert.deepEqual(lines.slice(-4), [
     "Earlier runs: 1 (--json lists them)",
     `Full output of a case: benchrouter evals case-output timeywimey/voice-places --run ${run} --case <case-id>`,
+    "Think this case is scored wrong? Fix the case or scorer in the repository's eval files and push.",
     ""
   ]);
   const preview = await runCli(["evals", "model", "timeywimey/voice-places", "bytedance-seed/seed-2.0-mini", "--pr", "76", "--api-url", replay.url, ...token, "--json"]);
@@ -190,7 +350,7 @@ test("evals draft sends the cases file and scorer file as the documented draft b
     "--incumbent", "openai/gpt-5.4-mini", "--api-url", replay.url, ...token
   ]);
   assert.equal(draft.status, 0, draft.stderr);
-  assert.equal(draft.stdout, `${draftResponse.card_text}\nApprove with: benchrouter evals approve evd_ticket_labels --card ${cardHash}\n`);
+  assert.equal(draft.stdout, `${draftResponse.card_text}\nApprove with: benchrouter evals approve evd_ticket_labels --card ${cardHash} --yes\n`);
   assert.deepEqual(replay.requests.map((request) => request.body), [
     { name: "Ticket labels", cases_jsonl: cases, scorer, judge_model: null, incumbent: "openai/gpt-5.4-mini" }
   ]);
@@ -350,11 +510,44 @@ test("evals approve needs --yes in JSON mode, then posts the card hash for the d
   const human = await runCli([...args, "--yes"]);
   assert.equal(human.status, 0, human.stderr);
   assert.equal(human.stdout, [
-    `Approved version ${currentId} for ticket-labels/main; first search result set erset_1.`,
-    "Follow it with: benchrouter evals status ticket-labels/main",
+    `Approved version ${currentId} for ticket-labels/main.`,
+    "The search started (result set erset_1).",
+    "Next:",
+    "  benchrouter evals wait ticket-labels/main --timeout 45s",
+    "  benchrouter evals results ticket-labels/main",
     ""
   ].join("\n"));
   assert.deepEqual(replay.requests.map((request) => request.body), [{ card_hash: cardHash }]);
+});
+
+// EVAL-016: approval with no result set never prints "null"; the route's status says why. The
+// search status follows the server's EvalSearchStatus; group_id is contract item 2.
+test("evals approve says why the search did not start and prints the group ID", async (t) => {
+  const approved = { ok: true, version_id: currentId, route_key: "ticket-labels/main", result_set_id: null, replayed: false, group_id: "prod_ticket_labels" };
+  const status = {
+    ok: true, route_key: "ticket-labels/main", label: "your eval",
+    search_status: {
+      state: "waiting", eligible: { count: 0, target: 4 }, waiting: { reason: "billing_required", until: null },
+      result_set: { id: null, decided_result_set_id: null, stop_reason: null, held_models: 0, reused_models: 0, measured_models: 0, executable_replay: null },
+      models: [], next: [], summary: "Waiting (billing required): 0 of 4 eligible"
+    }
+  };
+  const replay = await startServer(t, {
+    "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": approved,
+    "GET /v1/hosted-evals/ticket-labels%2Fmain/status": status
+  });
+  const human = await runCli(["evals", "approve", "evd_ticket_labels", "--card", cardHash, "--yes", "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  assert.equal(human.stdout, [
+    `Approved version ${currentId} for ticket-labels/main.`,
+    "Group ID: prod_ticket_labels. When the user switches the app to this route, create its API key with: benchrouter keys create --product-id prod_ticket_labels",
+    "The search did not start yet: Waiting (billing required): 0 of 4 eligible",
+    "Next:",
+    "  benchrouter evals wait ticket-labels/main --timeout 45s",
+    "  benchrouter evals results ticket-labels/main",
+    ""
+  ].join("\n"));
+  assert.doesNotMatch(human.stdout, /null/);
 });
 
 async function startServer(t, responses, status = 200) {

@@ -816,7 +816,7 @@ export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExi
     if (allowExisting) {
       await applyFiles();
       return mint(() => {
-        throw new Error(`BenchRouter issued a new runtime key while ${RUNTIME_KEY_PATH} was occupied. The existing file was kept. Check the Keys page for the new key before retrying.`);
+        throw new Error(`BenchRouter issued a new API key while ${RUNTIME_KEY_PATH} was occupied. The existing file was kept. Check the Keys page for the new key before retrying.`);
       });
     }
     const existing = lstatSync(target, { throwIfNoEntry: false });
@@ -843,7 +843,7 @@ export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExi
   process.once("SIGINT", interrupt);
   process.once("SIGTERM", terminate);
   try {
-    if (gitTracks(outputDir, RUNTIME_KEY_PATH)) throw new Error(`Remove ${RUNTIME_KEY_PATH} from Git before creating a runtime key.`);
+    if (gitTracks(outputDir, RUNTIME_KEY_PATH)) throw new Error(`Remove ${RUNTIME_KEY_PATH} from Git before creating an API key.`);
     if (applyFiles) {
       await applyFiles();
     } else {
@@ -852,20 +852,20 @@ export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExi
     }
     const inGit = spawnSync("git", ["-C", outputDir, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).stdout?.trim() === "true";
     if (inGit && spawnSync("git", ["-C", outputDir, "check-ignore", "-q", "--", RUNTIME_KEY_PATH], { stdio: "ignore" }).status !== 0) {
-      throw new Error(`Add /${path.basename(RUNTIME_KEY_PATH)} to ${GITIGNORE_PATH} before creating a runtime key.`);
+      throw new Error(`Add /${path.basename(RUNTIME_KEY_PATH)} to ${GITIGNORE_PATH} before creating an API key.`);
     }
     return await mint(async (key) => {
       await destination(context, RUNTIME_KEY_PATH);
       const current = await lstat(target);
       if (!sameIdentity(current, identity)) throw boundaryError(`${RUNTIME_KEY_PATH} changed during key creation. Rotate the key and retry.`);
-      if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new runtime key.");
+      if (typeof key !== "string" || key.length === 0) throw new Error("BenchRouter did not return the new API key.");
       try {
         fchmodSync(descriptor, 0o600);
         writeFileSync(descriptor, key);
         complete = true;
         fsyncSync(descriptor);
       } catch {
-        throw new Error(`Could not save the runtime key to ${RUNTIME_KEY_PATH}. Check the Keys page before retrying.`);
+        throw new Error(`Could not save the API key to ${RUNTIME_KEY_PATH}. Check the Keys page before retrying.`);
       }
       if (process.platform === "win32") {
         process.stderr.write(`Warning: ${target} is not owner-restricted on Windows. Move the key into your secret store and delete this file as soon as the import succeeds.\n`);

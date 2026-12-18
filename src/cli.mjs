@@ -4,7 +4,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import * as readline from "node:readline/promises";
 import { isMap, isSeq } from "yaml";
-import { completeRepoSetup, redactSetupKeys, LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
+import { completeRepoSetup, redactSetupKeys, LOGIN_COMMAND, normalizeRepoFullName, resolveAccountToken, SavedLoginOriginMismatch, resolveRepoCredential, resolveRepoToken, saveRepoToken } from "./config.mjs";
 import { apiRequest, ApiError, defaultApiUrl, responseError } from "./http.mjs";
 import { findSyncedRepo, isRepoAccessStale, refreshRepoAccess, refreshFailureLine, shellQuote, waitForSyncedRepo } from "./control-helpers.mjs";
 import { isControlPlaneCommand, runControlCommand } from "./commands.mjs";
@@ -371,7 +371,7 @@ async function init() {
     }
     writeManifestWarnings(manifestWarnings);
     process.stdout.write("runtime env configuration is deferred until activation\n");
-    process.stdout.write("A real init saves a new runtime key to .benchrouter/runtime-key\n");
+    process.stdout.write("A real init saves a new API key to .benchrouter/runtime-key\n");
     return;
   }
 
@@ -410,7 +410,7 @@ async function init() {
     const rotateUrl = typeof committedPacket.rotate_url === "string" && committedPacket.rotate_url.length > 0
       ? committedPacket.rotate_url
       : "https://benchrouter.com/keys";
-    process.stdout.write(`Runtime key already issued. Reuse the stored product key at activation. If it is lost, create a replacement at ${rotateUrl} or use benchrouter login followed by benchrouter keys create --product-id <product-id>. Do not restart setup to recover a key.\n`);
+    process.stdout.write(`API key already issued. Reuse the stored API key at activation. If it is lost, create a replacement at ${rotateUrl} or use benchrouter login followed by benchrouter keys create --product-id <product-id>. Do not restart setup to recover a key.\n`);
   }
   if (credential.source === "config" && credential.kind === "setup") {
     try {
@@ -534,7 +534,12 @@ async function upgrade() {
   const autoYes = Boolean(args.yes);
 
   let credential = null;
-  try { credential = resolveAccountToken(stringArg("account-token")); } catch { credential = null; }
+  try {
+    credential = resolveAccountToken(stringArg("account-token"), apiUrl);
+  } catch (error) {
+    if (error instanceof SavedLoginOriginMismatch) fail(error.message);
+    credential = null;
+  }
   if (!credential?.token) {
     fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, then run upgrade again.`);
   }
@@ -823,7 +828,7 @@ async function maybeSaveRepoReadToken(token, repoFullName, apiUrl) {
 function printInitNextSteps() {
   process.stdout.write("\nNext steps:\n");
   process.stdout.write("- Tell your coding agent: read .benchrouter/SETUP_README.md before editing. It explains the evaluation PR, eval evidence, scorer, calibration, and later activation.\n");
-  process.stdout.write("- Keep production code and host configuration unchanged in the evaluation PR. Store the runtime key for later activation; it does not expire with the setup code.\n");
+  process.stdout.write("- Keep production code and host configuration unchanged in the evaluation PR. Store the API key for later activation; it does not expire with the setup code.\n");
   process.stdout.write("- BenchRouter Evals uses GitHub OIDC. Do not add an eval API key to GitHub Actions.\n");
   process.stdout.write("- Run relevant product tests/build and `npx --yes benchrouter@latest doctor --phase evaluation` before opening the PR.\n");
 }
@@ -1239,7 +1244,15 @@ function printDoctorReport(stream, { passed, skipped, needed, notes, failures })
 // not a production-eligibility gate.
 async function checkReadinessForDoctor({ apiUrl, repoFullName, routeKey, failures, passed, notes }) {
   let credential = null;
-  try { credential = resolveAccountToken(stringArg("account-token")); } catch { credential = null; }
+  try {
+    credential = resolveAccountToken(stringArg("account-token"), apiUrl);
+  } catch (error) {
+    if (error instanceof SavedLoginOriginMismatch) {
+      failures.push(`production readiness: ${error.message}`);
+      return;
+    }
+    credential = null;
+  }
   if (!credential) {
     failures.push(`production readiness: not checked without a login; run \`${LOGIN_COMMAND}\``);
     return;
@@ -1299,11 +1312,13 @@ async function checkManifestForDoctor({ root, apiUrl, repoFullName, selectedRout
   }
   let credential;
   try {
-    credential = resolveAccountToken(stringArg("account-token"))
+    credential = resolveAccountToken(stringArg("account-token"), apiUrl)
       || (repoFullName || stringArg("setup-key") || process.env.BENCHROUTER_SETUP_KEY?.trim()
         ? resolveRepoToken(repoFullName, stringArg("setup-key"), apiUrl) : null);
-  } catch {
-    failures.push("manifest check: could not read a valid credential; run benchrouter login or use the repo's setup key");
+  } catch (error) {
+    failures.push(error instanceof SavedLoginOriginMismatch
+      ? `manifest check: ${error.message}`
+      : `manifest check: could not read a valid credential; run \`${LOGIN_COMMAND}\` or use the repo's setup key`);
     return;
   }
   if (!credential) {
@@ -1348,7 +1363,7 @@ async function checkManifestForDoctor({ root, apiUrl, repoFullName, selectedRout
     }
   } catch (error) {
     if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-      failures.push("manifest check: this credential cannot check this repo; run benchrouter login or use the repo's setup key");
+      failures.push(`manifest check: this credential cannot check this repo; run \`${LOGIN_COMMAND}\` or use the repo's setup key`);
     } else if (error instanceof ApiError && error.status === 422 && error.code === "manifest_yaml_invalid") {
       failures.push(`manifest check: HTTP 422 (manifest_yaml_invalid): .benchrouter/benchrouter.yml is not valid YAML${yamlErrorLine(manifest)}`);
     } else if (error instanceof ApiError && error.status === 422 && MANIFEST_FIELD_ERRORS.has(error.code)) {
@@ -1652,7 +1667,7 @@ function runtimeHostChecklist({ routes, apiUrl }) {
     ? baseUrlAssignments.join("; set ")
     : `call_site.base_url_env to ${proxyBaseUrl(apiUrl)} (record the real env var in .benchrouter/benchrouter.yml)`;
   return [
-    `runtime host checklist: set the application's existing API key variable to the BenchRouter runtime key and set ${baseUrlLabel}`,
+    `runtime host checklist: set the application's existing API key variable to the BenchRouter API key and set ${baseUrlLabel}`,
     "GitHub Actions checklist: ensure BenchRouter Evals is enabled; CI authenticates with GitHub OIDC (no stored eval API key)"
   ];
 }
@@ -2261,7 +2276,7 @@ names (a route in .benchrouter/benchrouter.yml), and appends it to the raw log
 .benchrouter/captured.jsonl. Review the redactions before you commit cases.
 
 Capture environment:
-  BENCHROUTER_API_KEY               Required. The runtime key (br_live_...).
+  BENCHROUTER_API_KEY               Required. The API key (br_live_...).
   BENCHROUTER_CAPTURE_SAMPLES       Outputs to record for each call. Defaults to 1.
   BENCHROUTER_CAPTURE_REDACT_PATHS  JSON array of extra request paths to redact.
   BENCHROUTER_SIDECAR_PORT_FILE     Port file. Defaults to .benchrouter/sidecar.port.
@@ -2273,7 +2288,7 @@ Inherited runner environment:
   GITHUB_REPOSITORY_ID             Scopes the signed runtime release lookup to that repository.
   RUNNER_TEMP                      Base directory for the verified runtime file.
   BENCHROUTER_MODEL_RUN_ID         With an eval-call token, makes the proxy use that token upstream.
-  BENCHROUTER_EVAL_CALL_TOKEN      Upstream token for a model run. The runtime key is still required.
+  BENCHROUTER_EVAL_CALL_TOKEN      Upstream token for a model run. The API key is still required.
   BENCHROUTER_EVAL_CALL_TOKEN_MODEL  Fallback if BENCHROUTER_EVAL_CALL_TOKEN is unset.
 `,
   calibrate: `Usage:
@@ -2370,7 +2385,7 @@ with repo_not_found and prints that command. If the repository is missing from t
 login's GitHub access, open the installer the CLI prints. Init waits for access and
 checks every 5 seconds for up to 10 minutes.
 
-A new runtime key is saved to the Git-ignored .benchrouter/runtime-key with mode 0600 on Unix. Windows does not restrict the file to its owner.
+A new API key is saved to the Git-ignored .benchrouter/runtime-key with mode 0600 on Unix. Windows does not restrict the file to its owner.
 Init prints its prefix, secret store commands, and a command to save it in a Git-ignored .env.
 Delete the temporary file after you save the key where you need it.
 
@@ -2509,7 +2524,11 @@ Options:
   --json                    Print machine-readable JSON.
 `);
   } else {
-    stream.write(`Usage:
+    stream.write(`Start here (in a coding agent, inside your repository):
+  npx --yes benchrouter@latest setup
+It signs in without waiting for the browser and prints what to do next.
+
+Usage:
   benchrouter init --route product/route --name "Route Name" --incumbent-model provider/model \\
     --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
   benchrouter upgrade [--repo owner/repo]
