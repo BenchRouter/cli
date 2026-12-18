@@ -446,7 +446,7 @@ benchrouter routes list [--repo owner/repo]
 benchrouter routes show|catalog|activity|startup-failures|create|pin|archive|unarchive
 benchrouter evals list|run
 benchrouter evals status <route-key> [--pr <number>] [--all]
-benchrouter evals results <route-key> [--pr <number>]
+benchrouter evals results <route-key> [--pr <number>] [--all]
 benchrouter evals model <route-key> <model-id> [--pr <number>]
 benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
 benchrouter evals overview
@@ -502,9 +502,14 @@ why (for example, the workspace has no funds) and what to run. It ends with
 `evals wait <route-key> --timeout 45s` and `evals results <route-key>`.
 
 `evals results` prints one row per measured model with its Quality (on your
-eval), Cost per run and Speed (p95 latency), marks your current model, and gives
-each rejected model's limit, for example `too slow: p95 8.4 s against a limit of
-4.4 s`. `evals case-output` prints a case's input, the expected answer and the
+eval), Cost per run and Speed (p95 latency), and marks your current model. A
+rejected model names its limit when BenchRouter sends it, for example `too slow:
+p95 8.4 s against a limit of 4.4 s`. While the search runs and no model is measured
+yet, the first lines say so and give the `evals wait` command. Of the models not
+tested yet, it shows the next three in the queue and one count line each for the
+rest of the queue and for the catalog models that cannot run on this route.
+`--all` lists them all, the cannot-run models grouped by the server's reason.
+`evals case-output` prints a case's input, the expected answer and the
 scorer's reason beside the model's output when BenchRouter sends them.
 
 Use `--version evv_...` on pull to select an older version. The file records

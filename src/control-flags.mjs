@@ -46,7 +46,7 @@ export const CONTROL_COMMAND_FLAGS = {
   "evals overview": ACCOUNT,
   "evals status": [...ACCOUNT, "pr", "all", "wait", "head", "timeout", "interval", "quiet"],
   "evals wait": [...ACCOUNT, "pr", "all", "head", "timeout", "interval", "quiet"],
-  "evals results": [...ACCOUNT, "pr"],
+  "evals results": [...ACCOUNT, "pr", "all"],
   "evals model": [...ACCOUNT, "pr"],
   "evals case-output": [...ACCOUNT, "run", "case"],
   "evals versions": [...ACCOUNT, "limit", "cursor"],

@@ -29,3 +29,12 @@ api.benchrouter.com on 2026-12-18. It keeps `gate_reference`, four eligible mode
 model, the incumbent (the baseline), one model below it and one unmeasured model of 136, and the
 first two rows of `search_status.models`. The server did not yet send `results_state`, `eval` and
 `selection_rule`; the test adds them in the contract's form.
+
+`results-search-running.json` is a real
+`GET /v1/hosted-evals/onboarding-timed-run-2%2Fticket-triage-timed-run-2/results` response,
+captured from api.benchrouter.com on 2026-12-18 right after the eval was approved, while the search
+ran with no model measured. It keeps every field and the five unmeasured models. Of the 222
+`not_tested_yet` entries it keeps the first six queued models (of 119) and up to two models for
+each reason a model cannot run on the route (of 103, five reasons). Of the 124
+`search_status.models` rows it keeps the five queued models and two others. The server sent
+`results_state: "final"` while the search still ran.

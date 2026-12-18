@@ -615,7 +615,7 @@ ${ACCOUNT_FLAGS}`,
   benchrouter evals list <route-key>
   benchrouter evals status <route-key> [--pr <number>] [--all] [--wait]
   benchrouter evals wait <route-key> [--pr <number>] [--head <sha>] [--timeout <duration>] [--interval <duration>] [--all] [--quiet] [--json]
-  benchrouter evals results <route-key> [--pr <number>]
+  benchrouter evals results <route-key> [--pr <number>] [--all]
   benchrouter evals model <route-key> <model-id> [--pr <number>]
   benchrouter evals case-output <route-key> --run <model-run-id> --case <case-id>
   benchrouter evals overview
@@ -689,17 +689,22 @@ Options:
   --wait                Wait for a decision. The following four flags require --wait.
 ${WAIT_FLAGS}${ACCOUNT_FLAGS}`,
   "evals results": `Usage:
-  benchrouter evals results <route-key> [--pr <number>]
+  benchrouter evals results <route-key> [--pr <number>] [--all]
 
 Shows the route's eval results: the view read, the search status, the best available
 model, the best-available chain down to the incumbent, a note when several models tie on
 quality, and each measured model's pass rate, run cost, p95 latency and verdict. --pr
 reads an open PR's preview: its own search and results, so you can judge candidate cases
 before merging. Without --pr it reads the route page's default view, which is the first
-PR's preview while production has no results. --json returns every model and view_id.
+PR's preview while production has no results. While the search runs and no model is
+measured yet, the first lines say so and give the wait command. Of the models not tested
+yet it shows the next three in the queue and counts the rest. --all lists every queued
+model and every catalog model that cannot run on this route, grouped by reason. --json
+returns every model and view_id.
 
 Options:
   --pr <number>
+  --all                 List every queued model and every model that cannot run on this route.
 ${ACCOUNT_FLAGS}`,
   "evals model": `Usage:
   benchrouter evals model <route-key> <model-id> [--pr <number>]

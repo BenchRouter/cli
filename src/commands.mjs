@@ -717,7 +717,8 @@ async function runEvals(ctx) {
     const viewId = prViewId(prOption(ctx, "evals results"));
     const body = await accountRequest(ctx, customerPaths.evalsResults(routeKey, viewId));
     requireEchoedView(ctx, body, viewId);
-    return emit(ctx, body, () => render.renderEvalsResults(body));
+    const all = flagOnly(ctx, "all", "evals results");
+    return emit(ctx, body, () => render.renderEvalsResults(body, { all }));
   }
   if (sub === "overview") {
     const body = await accountRequest(ctx, customerPaths.evalsOverview());

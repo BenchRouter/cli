@@ -15,6 +15,7 @@ const results = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-ev
 const modelLowPass = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/model-low-pass.json"), "utf8"));
 const resultsPrView = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-pr-view.json"), "utf8"));
 const resultsGateReference = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-gate-reference.json"), "utf8"));
+const resultsSearchRunning = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/results-search-running.json"), "utf8"));
 const caseOutput = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/case-output-archived.json"), "utf8"));
 const groups = JSON.parse(await readFile(path.join(testDir, "fixtures/routes/groups-list.json"), "utf8"));
 const groupRequired = JSON.parse(await readFile(path.join(testDir, "fixtures/hosted-evals/draft-group-required.json"), "utf8"));
@@ -132,6 +133,7 @@ test("evals results labels quality, cost and speed, marks the current model and 
   const contract = {
     ...recorded,
     results_state: "interim",
+    polling: true,
     eval: { cases: 10, scorer: "field_match@1", summary: "A case passes when `place` equals the expected value." },
     selection_rule: "The cheapest model that matches your current model's quality and stays within its latency limit ranks first."
   };
@@ -186,6 +188,69 @@ test("evals results names a rejection's limit when the server sends the effectiv
   const rows = human.stdout.split("\n");
   assert.ok(rows.some((row) => row.startsWith("  openai/gpt-6-luna ") && row.endsWith("too slow: p95 21.5 s against a limit of 3.3 s")), human.stdout);
   assert.ok(rows.some((row) => row.startsWith("  microsoft/phi-4 ") && row.endsWith("too expensive: $0.0130/run against a limit of $0.0110/run")), human.stdout);
+});
+
+// EVAL-011: right after approval a coding agent reads a short page: that the search runs, the wait
+// command, and counts instead of the catalog. --all lists the rest, grouped by the server's reason.
+test("evals results stays short while the search runs and lists the rest with --all", async (t) => {
+  const route = resultsSearchRunning.route_key;
+  const replay = await startServer(t, {
+    [`GET /v1/hosted-evals/${encodeURIComponent(route)}/results`]: resultsSearchRunning
+  });
+  const human = await runCli(["evals", "results", route, "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const lines = human.stdout.split("\n");
+  assert.deepEqual(lines.slice(0, 3), [
+    `${route} · ${resultsSearchRunning.label}`,
+    "The search is running. No model is measured yet.",
+    `Run next: benchrouter evals wait ${route} --timeout 45s`
+  ]);
+  // results_state says "final" while search_status says the search runs; the search status wins.
+  assert.equal(resultsSearchRunning.results_state, "final");
+  assert.deepEqual(lines.slice(lines.indexOf("Best available: none yet") + 1), [
+    "5 model(s) not measured.",
+    "6 queued.",
+    "8 catalog models cannot run on this route. Run with --all to list them.",
+    ""
+  ]);
+
+  const full = await runCli(["evals", "results", route, "--all", "--api-url", replay.url, ...token]);
+  assert.equal(full.status, 0, full.stderr);
+  const rest = full.stdout.split("\n");
+  assert.equal(rest[rest.indexOf("Queued (6):") + 1], "  deepseek/deepseek-v4.1-flash-1017: Queued in the search: position 5; the search tests 4 new models per step.");
+  const blocked = rest.slice(rest.indexOf("Cannot run on this route (8):") + 1, -1);
+  assert.deepEqual(blocked.filter((line) => !line.startsWith("    ")), [
+    "  above baseline eval-efficiency boundary (1):",
+    "  readiness_gap:no_available_routing_target (2):",
+    "  control_unsupported:response_format (2):",
+    "  target_execution_mode_unsupported:batch (2):",
+    "  reasoning_default_unverified (1):"
+  ]);
+  assert.equal(blocked.length, 13);
+});
+
+// EVAL-011: once a model is measured, the default page lists the next three queued models only.
+test("evals results lists the next three queued models and counts the rest", async (t) => {
+  const route = resultsSearchRunning.route_key;
+  const [first, ...others] = resultsSearchRunning.models;
+  const measured = {
+    ...resultsSearchRunning,
+    models: [{ ...first, pass_rate: 1, pass_count: 8, cases: 8, run_cost_usd: 0.0004, p95_latency_ms: 1200, outcome: "eligible", eligible_rank: 1 }, ...others]
+  };
+  const replay = await startServer(t, { [`GET /v1/hosted-evals/${encodeURIComponent(route)}/results`]: measured });
+  const human = await runCli(["evals", "results", route, "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const lines = human.stdout.split("\n");
+  assert.ok(lines.includes("The search is still running. These are the results so far."), human.stdout);
+  assert.deepEqual(lines.slice(lines.indexOf("Queued next:")), [
+    "Queued next:",
+    "  deepseek/deepseek-v4.1-flash-1017: position 5",
+    "  z-ai/glm-5.3-flash: position 6",
+    "  qwen/qwen4-35b-a3b: position 7",
+    "3 more queued.",
+    "8 catalog models cannot run on this route. Run with --all to list them.",
+    ""
+  ]);
 });
 
 test("evals case-output prints the input, the expected answer and the scorer's reason beside the output", async (t) => {

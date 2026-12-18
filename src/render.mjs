@@ -592,11 +592,19 @@ function tableLines(rows, indent = "  ") {
  * Speed header, the user's current model marked, and each rejection with its limit. The JSON
  * output has every model as the server sent it.
  */
-export function renderEvalsResults(body) {
+export function renderEvalsResults(body, { all = false } = {}) {
+  const models = Array.isArray(body.models) ? body.models : [];
+  const measured = models.filter((model) => model.pass_rate !== null);
+  // EVAL-011: the search status decides whether the search still runs; results_state can disagree.
+  const running = body.search_status ? body.polling === true : body.results_state === "interim";
   const out = [`${body.route_key} · ${body.label}`];
+  if (running && measured.length === 0) {
+    const pr = typeof body.view_id === "string" && body.view_id.startsWith("pr-") ? ` --pr ${body.view_id.slice(3)}` : "";
+    out.push("The search is running. No model is measured yet.", `Run next: benchrouter evals wait ${body.route_key}${pr} --timeout 45s`);
+  }
   if (body.view_id) out.push(`View: ${body.view_id === "production" ? "production" : `${body.view_id} (pull request preview)`}`);
   out.push(...searchLines(body));
-  if (body.results_state === "interim") out.push("The search is still running. These are the results so far.");
+  if (running && measured.length > 0) out.push("The search is still running. These are the results so far.");
   const evalInfo = body.eval;
   if (evalInfo && typeof evalInfo.summary === "string" && evalInfo.summary !== "") {
     const cases = Number.isInteger(evalInfo.cases) ? `${evalInfo.cases} ${evalInfo.cases === 1 ? "case" : "cases"}` : null;
@@ -615,8 +623,6 @@ export function renderEvalsResults(body) {
   const chain = Array.isArray(body.chain) ? body.chain : [];
   if (chain.length > 0) out.push(`Chain: ${chain.join(" > ")}`);
   if (body.quality_tie?.message) out.push(body.quality_tie.message);
-  const models = Array.isArray(body.models) ? body.models : [];
-  const measured = models.filter((model) => model.pass_rate !== null);
   if (measured.length > 0) {
     out.push("Models:");
     const rows = [["Model", "Quality", "Cost", "Speed", "Result"]];
@@ -652,12 +658,52 @@ export function renderEvalsResults(body) {
   // A PR view says why each unmeasured model has no result (untested_reason); production sends null.
   const explained = models.filter((model) => model.pass_rate === null && typeof model.untested_reason === "string" && model.untested_reason !== "");
   for (const model of explained) out.push(`  ${model.model}: ${model.untested_reason}`);
-  const untested = Array.isArray(body.not_tested_yet) ? body.not_tested_yet : [];
-  if (untested.length > 0) {
-    out.push("Not tested yet:");
-    for (const entry of untested) out.push(`  ${entry.model}: ${entry.reason}`);
-  }
+  out.push(...notTestedLines(body, { all, listQueued: !(running && measured.length === 0) }));
   printLines(out);
+}
+
+/**
+ * EVAL-011: the models the search has not tested. By default: the next three queued models and
+ * two count lines, so a coding agent reads the result, not the catalog. With --all: every queued
+ * model, and the models that cannot run on this route grouped by the server's reason, as sent.
+ */
+function notTestedLines(body, { all, listQueued }) {
+  const entries = Array.isArray(body.not_tested_yet) ? body.not_tested_yet : [];
+  const queued = entries
+    .filter((entry) => Number.isInteger(entry.queued_position))
+    .sort((a, b) => a.queued_position - b.queued_position);
+  const blocked = entries.filter((entry) => !Number.isInteger(entry.queued_position));
+  const out = [];
+  if (all) {
+    if (queued.length > 0) {
+      out.push(`Queued (${queued.length}):`);
+      for (const entry of queued) out.push(`  ${entry.model}: ${entry.reason}`);
+    }
+    if (blocked.length > 0) {
+      out.push(`Cannot run on this route (${blocked.length}):`);
+      const groups = new Map();
+      for (const entry of blocked) {
+        const reason = typeof entry.reason === "string" && entry.reason !== "" ? entry.reason : "no reason given";
+        groups.set(reason, [...(groups.get(reason) ?? []), entry.model]);
+      }
+      for (const [reason, names] of groups) {
+        out.push(`  ${reason} (${names.length}):`);
+        for (const name of names) out.push(`    ${name}`);
+      }
+    }
+    return out;
+  }
+  const shown = listQueued ? queued.slice(0, 3) : [];
+  if (shown.length > 0) {
+    out.push("Queued next:");
+    for (const entry of shown) out.push(`  ${entry.model}: position ${entry.queued_position}`);
+  }
+  const rest = queued.length - shown.length;
+  if (rest > 0) out.push(`${rest} ${shown.length > 0 ? "more " : ""}queued.`);
+  if (blocked.length > 0) {
+    out.push(`${blocked.length} catalog ${blocked.length === 1 ? "model cannot" : "models cannot"} run on this route. Run with --all to list them.`);
+  }
+  return out;
 }
 
 /** MCP-001: `benchrouter evals model`, the route model page: result, latest run and its failing cases. */
