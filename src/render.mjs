@@ -464,6 +464,8 @@ export function renderRouteShow(route) {
     `Best: ${route.best_model ?? "unknown"}${route.best_model_evidenced === false ? " (the original model; no eval result yet)" : ""}`,
     `Original model: ${route.original_model ?? "unknown"}`,
     `Baseline: ${route.baseline_model ?? "none"}`,
+    // ROUTE-005: key@revision, the form baseline.reasoning in the yml and --reasoning-profile take. Absent means as sent.
+    ...(route.baseline_reasoning_profile ? [`Baseline reasoning: ${route.baseline_reasoning_profile}`] : []),
     // ROUTE-005: a baseline pick still being measured; the baseline above holds until it applies.
     ...(route.pending_baseline?.message ? [route.pending_baseline.message] : []),
     ...(route.repo_full_name ? [`Repository: ${route.repo_full_name}`] : []),
