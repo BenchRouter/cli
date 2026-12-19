@@ -131,6 +131,14 @@ test("routes show prints the latest graded eval with its mean and a pending base
   assert.equal(lines.at(-2), `Latest eval: ${route.latest_eval.model} reused; 89% mean score; scorer pass check 3/15`);
 });
 
+test("routes show prints the baseline reasoning setting in the form baseline.reasoning takes", async (t) => {
+  const route = { ...summary.routes[0], baseline_reasoning_profile: "effort:medium@1" };
+  const replay = await startServer(t, { "GET /v1/dashboard/summary": { routes: [route] } });
+  const out = await runCli(["routes", "show", route.route_key, "--api-url", replay.url, ...token]);
+  assert.equal(out.status, 0, out.stderr);
+  assert.ok(out.stdout.split("\n").includes("Baseline reasoning: effort:medium@1"), out.stdout);
+});
+
 async function startServer(t, responses) {
   const server = createServer((request, response) => {
     const body = responses[`${request.method} ${request.url}`];
