@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { replay, runDatabricksCli as runCli, noSecrets } from './helpers/databricks-replay.mjs';
 import { validateDatabricksRead } from '../src/databricks-contract.mjs';
+import { localMinute } from '../src/render.mjs';
 
 const fixtureDir = new URL('./fixtures/databricks/', import.meta.url);
 const fixture = async (name) => JSON.parse(await readFile(new URL(name, fixtureDir), 'utf8'));
@@ -37,7 +38,8 @@ function normalDisconnect() {
 
 function assertFacts(text, value) {
   if (value && typeof value === 'object') for (const v of Object.values(value)) assertFacts(text, v);
-  else if (value !== null) assert.ok(text.includes(String(value)), `missing fact: ${value}`);
+  // A timestamp prints in local time in text output and as sent in JSON.
+  else if (value !== null) assert.ok(text.includes(String(value)) || (typeof value === 'string' && value[10] === 'T' && text.includes(localMinute(value))), `missing fact: ${value}`);
 }
 function assertIndented(text, value, indent = '    ') {
   if (value !== null) assert.ok(text.includes(`\n${value.split('\n').map((line) => `${indent}${line}`).join('\n')}\n`));
@@ -870,7 +872,7 @@ for (const force of [false, true]) for (const refused of [false, true]) test(`di
   if (refused) {
     assert.equal(answer.cleanup_pending.filter((s) => ['grant', 'revoke'].includes(s.kind)).length, 4);
     assert.equal(result.stderr.split('\n').filter((l) => l.includes('Owner: service-owner')).length, 2);
-    assert.ok(result.stderr.includes('Re-run benchrouter databricks connect as that owner or a metastore admin'));
+    assert.ok(result.stderr.includes('Re-run npx --yes benchrouter@latest databricks connect as that owner or a metastore admin'));
   }
   noSecrets(result);
   server.assertDone();

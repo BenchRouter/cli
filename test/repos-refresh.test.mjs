@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { localMinute } from "../src/render.mjs";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const cliPath = path.resolve(testDir, "../bin/benchrouter.mjs");
@@ -33,7 +34,7 @@ test("repos list shows the GitHub access sync age and stale time, in human and J
   const replay = await startServer(t, { "GET /v1/setup/repos": [200, { ok: true, ...repos, github_access: { synced_at: syncedAt, stale_at: staleAt } }] });
   const human = await runCli(["repos", "list", "--api-url", replay.url, ...token]);
   assert.equal(human.status, 0, human.stderr);
-  assert.ok(human.stdout.endsWith(`GitHub access: synced 3h 5m ago (${syncedAt}); stale at ${staleAt}\n`), human.stdout);
+  assert.ok(human.stdout.endsWith(`GitHub access: synced 3h 5m ago (${localMinute(syncedAt)}); stale at ${localMinute(staleAt)}\n`), human.stdout);
   const json = await runCli(["repos", "list", "--json", "--api-url", replay.url, ...token]);
   const access = JSON.parse(json.stdout).github_access;
   assert.equal(access.synced_at, syncedAt);
@@ -45,7 +46,7 @@ test("repos list says a stale or missing GitHub access sync needs repos refresh"
   const old = "2026-11-01T00:00:00.000Z";
   const stale = await startServer(t, { "GET /v1/setup/repos": [200, { ok: true, ...repos, github_access: { synced_at: old, stale_at: "2026-11-02T00:00:00.000Z" } }] });
   const staleOut = await runCli(["repos", "list", "--api-url", stale.url, ...token]);
-  assert.match(staleOut.stdout, /; stale since 2026-11-02T00:00:00\.000Z\. Run `npx --yes benchrouter@latest repos refresh`\.\n$/);
+  assert.match(staleOut.stdout, /; stale since 2026-11-01 19:00 EST\. Run `npx --yes benchrouter@latest repos refresh`\.\n$/);
   const never = await startServer(t, { "GET /v1/setup/repos": [200, { ok: true, ...repos, github_access: { synced_at: null, stale_at: null } }] });
   const neverOut = await runCli(["repos", "list", "--json", "--api-url", never.url, ...token]);
   assert.deepEqual(JSON.parse(neverOut.stdout).github_access, { synced_at: null, stale_at: null, age_seconds: null });

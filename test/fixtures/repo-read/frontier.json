@@ -2,11 +2,11 @@
   "ok": true,
   "repo_full_name": "example/app",
   "route_key": "app/chat",
-  "incumbent": {
-    "model": "minimax/minimax-m2.7",
+  "original_model_catalog": {
     "cost_per_1k": 0.72,
     "family": "minimax"
   },
+  "original_model": "minimax/minimax-m2.7",
   "best_pick": "minimax/minimax-m2.7",
   "best_available": null,
   "ranked_alternatives": []

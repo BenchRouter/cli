@@ -38,8 +38,8 @@ test("routes pin shows the pin, and a re-pin sends the read generation as expect
     "support/triage serves openai/gpt-5.4-mini (route_support_triage_g2)",
     "Re-pin: allowed",
     "History:",
-    "  2026-10-20 10:00Z to now  openai/gpt-5.4-mini",
-    "  2026-10-01 09:30Z to 2026-10-20 10:00Z  google/gemini-2.5-flash-lite",
+    "  2026-10-20 06:00 EDT to now  openai/gpt-5.4-mini",
+    "  2026-10-01 05:30 EDT to 2026-10-20 06:00 EDT  google/gemini-2.5-flash-lite",
     ""
   ].join("\n"));
 
@@ -70,7 +70,7 @@ test("routes create sends a new group, optional slugs, or a group id (SERVE-001)
   assert.equal(human.status, 0, human.stderr);
   assert.equal(human.stdout, [
     "Created support/triage serving openai/gpt-5.4-mini (route_support_triage_g1); created its group.",
-    "Point the app at it with a key: benchrouter keys create --product-id prod_support",
+    "Point the app at it with a key: npx --yes benchrouter@latest keys create --group-id prod_support",
     ""
   ].join("\n"));
   const slug = await runCli([...base, "--group", "Support", "--group-slug", "support", "--route-slug", "triage", "--json"]);
@@ -81,7 +81,7 @@ test("routes create sends a new group, optional slugs, or a group id (SERVE-001)
   const existing = await runCli([...base, "--group-id", "prod_support"]);
   assert.equal(existing.status, 0, existing.stderr);
   assert.doesNotMatch(existing.stdout, /created its group/);
-  assert.match(existing.stdout, /keys create --product-id prod_support/);
+  assert.match(existing.stdout, /keys create --group-id prod_support/);
   assert.deepEqual(replay.requests, [
     { method: "POST", url: "/v1/control/routes", body: { name: "Triage", model: "openai/gpt-5.4-mini", route_slug: "triage", group: { name: "Support" } } },
     { method: "POST", url: "/v1/control/routes", body: { name: "Triage", model: "openai/gpt-5.4-mini", route_slug: "triage", group: { name: "Support", slug: "support" } } },

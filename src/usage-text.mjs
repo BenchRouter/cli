@@ -144,7 +144,7 @@ ${ACCOUNT_FLAGS}`,
 Shows the account page of the website and your role. An owner also sees the balance,
 free credit, spend, savings, auto-reload (with a paused reload's last error),
 API key prefixes (never full keys) and GitHub installations. --json adds the
-recent ledger, top-up limits and products.
+recent ledger, top-up limits and visible groups.
 
 Options:
 ${ACCOUNT_FLAGS}`,
@@ -215,18 +215,18 @@ Options:
   --yes, -y                    Required with --json; skips the confirmation prompt.
 ${ACCOUNT_FLAGS}`,
   keys: `Usage:
-  benchrouter keys list [--product-id <id>]
-  benchrouter keys create --product-id <id> [--name text]
+  benchrouter keys list [--group-id <id>]
+  benchrouter keys create --group-id <id> [--name text]
   benchrouter keys disable <key-id>
   benchrouter keys enable <key-id>
   benchrouter keys revoke <key-id>
 
 These manage API keys (br_live_...). A key belongs to one group
-(product_id) and calls every route of that group. A group can have several active
+(--group-id) and calls every route of that group. A group can have several active
 keys at the same time, and each one works. API keys do not expire.
 
 To rotate a key without downtime:
-  1. keys create --product-id <id>, and deploy the new key to the application host.
+  1. keys create --group-id <id>, and deploy the new key to the application host.
   2. Confirm the application works with it.
   3. keys disable <old-key-id>. Requests with the old key fail; keys enable undoes it.
   4. keys revoke <old-key-id> when nothing uses it. Revoke is immediate and cannot be undone.
@@ -238,17 +238,17 @@ Options:
 ${ACCOUNT_FLAGS}  --yes, -y                    Skip confirmation for create, disable, enable and revoke.
 `,
   "keys list": `Usage:
-  benchrouter keys list [--product-id <id>]
+  benchrouter keys list [--group-id <id>]
 
 Lists non-secret key metadata from GET /v1/dashboard/summary. To identify a key
 used by an app, privately compare the start of its stored API key with the
 displayed prefix (the prefix field in --json). The list never shows a full key.
 
 Options:
-  --product-id <id>            Only the keys of this group.
+  --group-id <id>              Only the keys of this group.
 ${ACCOUNT_FLAGS}`,
   "keys create": `Usage:
-  benchrouter keys create --product-id <id> [--name text]
+  benchrouter keys create --group-id <id> [--name text]
 
 The CLI saves the key to .benchrouter/runtime-key with mode 0600 on Unix and adds it
 to .benchrouter/.gitignore. Windows does not restrict the file to its owner.
@@ -260,7 +260,7 @@ Delete the file after the import succeeds. The group's other keys keep working.
 refuses a terminal or --json.
 
 Options:
-  --product-id <id>
+  --group-id <id>        The group ID from groups list.
   --name <text>
   --api-key-env <name>   The app's existing API key variable for the import commands.
   --stdout               Write the key to a pipe or redirected stdout.
@@ -435,7 +435,7 @@ seconds for up to 10 minutes and continues when access appears.
 
 To add a route to a repository that already has BenchRouter, use
 --intent new_route, then rerun init with the new route's
---route, --name and --incumbent-model. init keeps the existing routes. After
+--route, --name and --original-model. init keeps the existing routes. After
 \`benchrouter login\`, init needs no setup key.
 
 Options:
@@ -661,9 +661,11 @@ or omit the reason a first PR search stopped. Use seconds or units such as 1h30m
 Agents with short command limits should run this in the background or set a shorter --timeout.
 
 Exit codes:
-  0  Settled, including a clean first PR awaiting workflow setup.
+  0  Settled, including a clean first PR awaiting workflow setup. Also 0 when the
+     search is still running at --timeout, waits for a scheduled batch, or retries
+     after the deadline: the last line then starts with "Still running:" and gives
+     the command to run again. --json has "wait": {"done": false, ...}.
   1  Blocked, invalid arguments or request failure.
-  2  Timeout, pending batch or retry beyond the deadline.
   130  Interrupted (SIGINT).
   143  Terminated (SIGTERM).
 
@@ -692,8 +694,9 @@ ${WAIT_FLAGS}${ACCOUNT_FLAGS}`,
   benchrouter evals results <route-key> [--pr <number>] [--all]
 
 Shows the route's eval results: the view read, the search status, the best available
-model, the best-available chain down to the incumbent, a note when several models tie on
-quality, and each measured model's pass rate, run cost, p95 latency and verdict. --pr
+model, the best-available chain down to the original model, a note when several models tie on
+quality, and each measured model's quality, run cost, p95 latency and verdict. Quality is
+the pass rate, or the mean score for a graded scorer; a legend line says which. --pr
 reads an open PR's preview: its own search and results, so you can judge candidate cases
 before merging. Without --pr it reads the route page's default view, which is the first
 PR's preview while production has no results. While the search runs and no model is
@@ -817,9 +820,10 @@ Options:
   --cases <file>
   --scorer <file>
   --judge-model <id>
-  --incumbent <id>     Catalog model your app uses today. With --route, use the
-                       existing route's original model. For a new route with no
-                       app yet, omit this flag to get a proposed starting model.
+  --original-model <id>  Catalog model your app uses today (for example
+                       openai/gpt-5.4-mini). With --route, use the existing
+                       route's original model. For a new route with no app yet,
+                       omit this flag to get a proposed starting model.
   --group <name>
   --group-id <id>
   --route <route-key>    Taken from the --from file; use it only without --from.
@@ -879,23 +883,57 @@ ${ACCOUNT_FLAGS}`,
   baseline: `Usage:
   benchrouter baseline set <route-key> --result-set <id> --model <model-id> [--reasoning-profile <key@revision>]
 
+The baseline sets the price ceiling for the models BenchRouter tests and the gates
+a model must pass (score, critical cases, cost, latency). It starts as the original
+model, the model the app used at setup, which never changes.
+
+For a repository route, change the baseline in .benchrouter/benchrouter.yml:
+baseline.model, and optionally baseline.reasoning (same <key@revision> form as
+--reasoning-profile). A PR tests it; the merge applies it. Use baseline set for a
+route with no repository, or to pick a model from an existing result. On a
+repository route, baseline set wins until a commit changes either field.
+
+A pick waits until the route's open search closes. A model at a setting that
+already has a result in the result set applies with no new run. A setting with
+no result there (the default, the model as sent, often has none for a model the
+search tested at a reasoning setting) gets one new run first. The reply says which.
+
+Run npx --yes benchrouter@latest routes catalog <route-key> --json and use
+production_policy_evidence.result_set_id for --result-set.
+The frontier command is for repository routes only.
+
 Options:
   --result-set <id>
   --model <id>
-  --reasoning-profile <key@revision>  Setting to measure and use, for example effort:low@2. Default: the model as sent.
+  --reasoning-profile <key@revision>  Setting to use, for example effort:low@2. Default: the model as sent.
   --yes, -y
 ${ACCOUNT_FLAGS}`,
   "baseline set": `Usage:
   benchrouter baseline set <route-key> --result-set <id> --model <model-id> [--reasoning-profile <key@revision>]
 
-Run benchrouter routes catalog <route-key> --json and use
-production_policy_evidence.result_set_id for --result-set. This works for
-hosted and repository routes. The frontier command is for repository routes only.
+The baseline sets the price ceiling for the models BenchRouter tests and the gates
+a model must pass (score, critical cases, cost, latency). It starts as the original
+model, the model the app used at setup, which never changes.
+
+For a repository route, change the baseline in .benchrouter/benchrouter.yml:
+baseline.model, and optionally baseline.reasoning (same <key@revision> form as
+--reasoning-profile). A PR tests it; the merge applies it. Use baseline set for a
+route with no repository, or to pick a model from an existing result. On a
+repository route, baseline set wins until a commit changes either field.
+
+A pick waits until the route's open search closes. A model at a setting that
+already has a result in the result set applies with no new run. A setting with
+no result there (the default, the model as sent, often has none for a model the
+search tested at a reasoning setting) gets one new run first. The reply says which.
+
+Run npx --yes benchrouter@latest routes catalog <route-key> --json and use
+production_policy_evidence.result_set_id for --result-set.
+The frontier command is for repository routes only.
 
 Options:
   --result-set <id>
   --model <id>
-  --reasoning-profile <key@revision>  Setting to measure and use, for example effort:low@2. Default: the model as sent.
+  --reasoning-profile <key@revision>  Setting to use, for example effort:low@2. Default: the model as sent.
   --yes, -y
 ${ACCOUNT_FLAGS}`,
   proposals: `Usage:

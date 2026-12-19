@@ -13,10 +13,55 @@ export function mutationSummary(action, details) {
   return `${action}: ${details}`;
 }
 
+/** The command form the guides use. Every command the CLI prints for a person or agent to run starts with it. */
+export const CLI = "npx --yes benchrouter@latest";
+
+/** "npx --yes benchrouter@latest evals wait shop/chat". */
+export function cliCommand(rest) {
+  return `${CLI} ${rest}`;
+}
+
+/**
+ * One rule for money: two decimals, and an amount under one cent keeps decimals up to its first
+ * nonzero digit (at least four, at most six), so $0.0003 never prints as $0.00. An amount that
+ * rounds to zero prints 0.00 with no sign.
+ */
+function usdDigits(abs) {
+  if (abs === 0 || abs >= 0.01) return 2;
+  let digits = 4;
+  while (digits < 6 && Number(abs.toFixed(digits)) === 0) digits += 1;
+  return digits;
+}
+
 export function formatUsd(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return String(value ?? "n/a");
-  return number.toFixed(2);
+  const abs = Math.abs(number);
+  const text = abs.toFixed(usdDigits(abs));
+  if (Number(text) === 0) return "0.00";
+  return number < 0 ? `-${text}` : text;
+}
+
+/** "-$0.0003" or "+$5.00"; zero prints "$0.00". */
+export function formatSignedUsd(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value ?? "n/a");
+  const text = formatUsd(Math.abs(number));
+  if (text === "0.00") return "$0.00";
+  return `${number < 0 ? "-" : "+"}$${text}`;
+}
+
+/** "2026-12-19 08:56 EST": a server time in the reader's local zone, with the zone named. */
+export function localMinute(iso) {
+  if (typeof iso !== "string" || iso === "") return "-";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "-";
+  const parts = new Intl.DateTimeFormat("en-US", {
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23", timeZoneName: "short"
+  }).formatToParts(new Date(ms));
+  const part = (type) => parts.find((entry) => entry.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")} ${part("hour")}:${part("minute")} ${part("timeZoneName")}`;
 }
 
 // EVAL-004: as the server's src/shared/graded-quality.ts. A route ranked by a graded metric (a
@@ -67,6 +112,17 @@ export function gradedResultParts({ metric, score, passCount, cases }) {
   return [gradedScoreText(metric, score), passCheckText(passCount, cases)].filter(Boolean);
 }
 
+/**
+ * EVAL-004: one line that says which number is the quality to report, when a graded metric shows.
+ * A route ranked by pass rate needs no legend: its quality is the pass rate.
+ */
+export function qualityLegend(metrics) {
+  const graded = metrics.find((value) => isGradedMetric(value));
+  if (!graded) return null;
+  return `Quality is the ${metricLabel(graded)} (0-100%); report it as the quality. ` +
+    "Scorer pass check is the share of cases the scorer marked pass.";
+}
+
 /** MCP-001 / BILL-001: `benchrouter account show`, the account page with the credential's role. */
 export function renderAccountShow(body) {
   const account = body.account ?? {};
@@ -77,7 +133,7 @@ export function renderAccountShow(body) {
   // BILL-001: only an owner's read has billing; a member's spend, savings and keys are empty, not the account's.
   if (body.billing) {
     out.push(`Balance: $${formatUsd(body.billing.balance_usd)} (available $${formatUsd(body.billing.available_usd)})`);
-    if (body.free_credit?.granted) out.push(`Free credit: $${formatUsd(body.free_credit.amount_usd)}, granted ${utcMinute(body.free_credit.granted_at)}`);
+    if (body.free_credit?.granted) out.push(`Free credit: $${formatUsd(body.free_credit.amount_usd)}, granted ${localMinute(body.free_credit.granted_at)}`);
     const spend = body.spend ?? {};
     out.push(
       `Spend: $${formatUsd(spend.total_usd)} ($${formatUsd(spend.production_usd)} production, $${formatUsd(spend.evaluation_usd)} evaluation);` +
@@ -89,8 +145,8 @@ export function renderAccountShow(body) {
     out.push(keys.length > 0 ? "API keys:" : "API keys: none");
     for (const key of keys) {
       out.push(
-        `  ${key.prefix}…  ${key.name}  ${key.product_label ?? key.product_id ?? "-"}  last used ${utcMinute(key.last_used_at)}` +
-        `${key.disabled_at ? `  disabled ${utcMinute(key.disabled_at)}` : ""}`
+        `  ${key.prefix}…  ${key.name}  ${key.product_label ?? key.product_id ?? "-"}  last used ${localMinute(key.last_used_at)}` +
+        `${key.disabled_at ? `  disabled ${localMinute(key.disabled_at)}` : ""}`
       );
     }
     const installations = Array.isArray(body.installations) ? body.installations : [];
@@ -98,8 +154,8 @@ export function renderAccountShow(body) {
       out.push(`GitHub installations: ${installations.map((entry) => `${entry.owner_login} (${entry.repo_count} repo${entry.repo_count === 1 ? "" : "s"})`).join(", ")}`);
     }
   }
-  const products = Array.isArray(body.visible_products) ? body.visible_products : [];
-  out.push(products.length === 0 ? "Visible products: none" : `Visible products: ${products.map((p) => p.repo_full_name ?? p.product_id).join(", ")}`);
+  const groups = Array.isArray(body.visible_groups) ? body.visible_groups : [];
+  out.push(groups.length === 0 ? "Visible groups: none" : `Visible groups: ${groups.map((group) => group.repo_full_name ?? group.product_id).join(", ")}`);
   printLines(out);
 }
 
@@ -112,7 +168,7 @@ function autoReloadLine(reload) {
     ` when the balance falls below $${formatUsd(reload.threshold_usd)}`
   ];
   if (reload.last_error) parts.push(`last error: ${reload.last_error.message}${reload.consecutive_failures > 0 ? ` (${reload.consecutive_failures} failed)` : ""}`);
-  if (reload.retry_after) parts.push(`retries after ${utcMinute(reload.retry_after)}`);
+  if (reload.retry_after) parts.push(`retries after ${localMinute(reload.retry_after)}`);
   return parts.join("; ");
 }
 
@@ -132,22 +188,22 @@ export function renderBillingShow(summary) {
   ]);
   const ledger = Array.isArray(summary.recent_ledger) ? summary.recent_ledger.slice(0, 5) : [];
   for (const entry of ledger) {
-    const amount = entry.amount_usd == null ? "" : ` $${formatUsd(entry.amount_usd)}`;
+    const amount = entry.amount_usd == null ? "" : ` ${formatSignedUsd(entry.amount_usd)}`;
     const description = entry.description ? `: ${entry.description}` : "";
-    process.stdout.write(`- ${entry.created_at ?? "?"}: ${entry.kind ?? "entry"}${amount}${description}\n`);
+    process.stdout.write(`- ${localMinute(entry.created_at)}: ${entry.kind ?? "entry"}${amount}${description}\n`);
   }
 }
 
 /** BILL-001: `benchrouter billing activity`, the ledger newest first. */
 export function renderBillingActivity(body, { payments }) {
   const entries = Array.isArray(body.entries) ? body.entries : [];
-  const out = [`${payments ? "Payments" : "Billing activity"} ${utcMinute(body.from)} to ${utcMinute(body.to)}:`];
+  const out = [`${payments ? "Payments" : "Billing activity"} ${localMinute(body.from)} to ${localMinute(body.to)}:`];
   if (entries.length === 0) out.push("  none");
   for (const entry of entries) {
-    out.push(`  ${utcMinute(entry.created_at)}  ${entry.kind.padEnd(8)}  ${formatSignedUsd(entry.amount_usd).padStart(11)}  ${entry.description}${entry.route_key ? `  ${entry.route_key}` : ""}`);
+    out.push(`  ${localMinute(entry.created_at)}  ${entry.kind.padEnd(8)}  ${formatSignedUsd(entry.amount_usd).padStart(11)}  ${entry.description}${entry.route_key ? `  ${entry.route_key}` : ""}`);
   }
   if (body.next_cursor) {
-    out.push(`More: benchrouter billing activity --cursor '${body.next_cursor}' --from ${body.from} --to ${body.to}${payments ? " --payments" : ""}`);
+    out.push(`More: ${cliCommand(`billing activity --cursor '${body.next_cursor}' --from ${body.from} --to ${body.to}${payments ? " --payments" : ""}`)}`);
   }
   printLines(out);
 }
@@ -156,7 +212,7 @@ export function renderBillingActivity(body, { payments }) {
 export function renderBillingStatement(body) {
   const routes = Array.isArray(body.routes) ? body.routes : [];
   printLines([
-    `Statement ${utcMinute(body.from)} to ${utcMinute(body.to)}`,
+    `Statement ${localMinute(body.from)} to ${localMinute(body.to)}`,
     `Opening balance $${formatUsd(body.opening_balance_usd)}; credits $${formatUsd(body.credits_usd)}; debits $${formatUsd(body.debits_usd)}; closing balance $${formatUsd(body.closing_balance_usd)}`,
     `Balance now: $${formatUsd(body.balance_usd)}`,
     ...(routes.length > 0 ? ["Spend by route:"] : []),
@@ -166,20 +222,13 @@ export function renderBillingStatement(body) {
 }
 
 /** "-$0.0035", "+$25.00": ledger amounts keep sub-cent precision. */
-function formatSignedUsd(value) {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return String(value ?? "n/a");
-  const digits = Math.abs(number) < 0.01 && number !== 0 ? 4 : 2;
-  return `${number < 0 ? "-" : "+"}$${Math.abs(number).toFixed(digits)}`;
-}
-
 /** `benchrouter public status`, the website's status page. */
 export function renderPublicStatus(body) {
   const components = Array.isArray(body.components) ? body.components : [];
   const incidents = Array.isArray(body.incidents) ? body.incidents : [];
   const width = Math.max(0, ...components.map((component) => component.name.length));
   printLines([
-    `${body.overall}: ${body.description} (updated ${utcMinute(body.updated_at)})`,
+    `${body.overall}: ${body.description} (updated ${localMinute(body.updated_at)})`,
     ...components.map((component) => `  ${component.name.padEnd(width)}  ${component.status}  uptime ${metric(component.uptime, (v) => `${(v * 100).toFixed(2)}%`)}`),
     incidents.length === 0 ? "No incidents." : `Incidents: ${incidents.length} (--json lists them)`
   ]);
@@ -191,7 +240,7 @@ export function renderPublicFrontier(body) {
   const pareto = members.filter((member) => member.candidate_kind === "pareto");
   const width = Math.max(0, ...pareto.map((member) => member.canonical_id.length));
   printLines([
-    `Public frontier, generated ${utcMinute(body.generated_at)}: ${pareto.length} Pareto models, ${members.length - pareto.length} near the frontier.`,
+    `Public frontier, generated ${localMinute(body.generated_at)}: ${pareto.length} Pareto models, ${members.length - pareto.length} near the frontier.`,
     ...pareto.map((member) =>
       `  ${member.canonical_id.padEnd(width)}  ${String(member.tier).padEnd(12)}  score ${metric(member.score_overall, (v) => v.toFixed(1))}` +
       `  cost ${metric(member.benchmark_cost, (v) => `$${v.toFixed(2)}`)}`)
@@ -235,10 +284,10 @@ export function renderAdminKeysList(body) {
     return;
   }
   for (const key of keys) {
-    const state = key.revoked_at ? `revoked ${key.revoked_at}` : "active";
-    const lastUsed = key.last_used_at ? `; last used ${key.last_used_at}` : "; never used";
+    const state = key.revoked_at ? `revoked ${localMinute(key.revoked_at)}` : "active";
+    const lastUsed = key.last_used_at ? `; last used ${localMinute(key.last_used_at)}` : "; never used";
     process.stdout.write(
-      `- ${key.id} (${key.prefix ?? "?"}): ${state}; created ${key.created_at ?? "?"}` +
+      `- ${key.id} (${key.prefix ?? "?"}): ${state}; created ${localMinute(key.created_at)}` +
         `${key.created_by_login ? ` by ${key.created_by_login}` : ""}${lastUsed}\n`
     );
   }
@@ -298,9 +347,9 @@ function githubAccessLine(access, now = Date.now()) {
   const age = minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
   const stale = Date.parse(access.stale_at ?? "");
   const staleText = !Number.isFinite(stale) ? ""
-    : stale <= now ? `; stale since ${access.stale_at}. Run \`npx --yes benchrouter@latest repos refresh\`.`
-      : `; stale at ${access.stale_at}`;
-  return `GitHub access: synced ${age} ago (${access.synced_at})${staleText}`;
+    : stale <= now ? `; stale since ${localMinute(access.stale_at)}. Run \`npx --yes benchrouter@latest repos refresh\`.`
+      : `; stale at ${localMinute(access.stale_at)}`;
+  return `GitHub access: synced ${age} ago (${localMinute(access.synced_at)})${staleText}`;
 }
 
 /**
@@ -315,10 +364,10 @@ export function renderSetupStatus(body) {
   printLines([
     `Status: ${diagnostic.status ?? "unknown"}`,
     ...(diagnostic.route_id ? [`Route: ${diagnostic.route_id}`] : []),
-    ...(diagnostic.packet_created_at ? [`Packet created: ${diagnostic.packet_created_at}`] : []),
-    ...(diagnostic.imported_at ? [`Imported: ${diagnostic.imported_at}`] : []),
+    ...(diagnostic.packet_created_at ? [`Packet created: ${localMinute(diagnostic.packet_created_at)}`] : []),
+    ...(diagnostic.imported_at ? [`Imported: ${localMinute(diagnostic.imported_at)}`] : []),
     ...(diagnostic.last_plan_status != null ? [`Last plan status: ${diagnostic.last_plan_status}`] : []),
-    ...(diagnostic.last_plan_attempt_at ? [`Last plan attempt: ${diagnostic.last_plan_attempt_at}`] : []),
+    ...(diagnostic.last_plan_attempt_at ? [`Last plan attempt: ${localMinute(diagnostic.last_plan_attempt_at)}`] : []),
     ...(diagnostic.last_plan_error ? [`Last plan error: ${diagnostic.last_plan_error}`] : []),
     ...(diagnostic.pr_open_no_report ? ["Open PR has not reported eval results yet."] : []),
     // SETUP-001: the server names the route these facts describe when it knows one.
@@ -348,8 +397,8 @@ export function renderSetupSessionCreate(body) {
     `Setup session ${session.id ?? "unknown"} for ${session.repo_full_name ?? "unknown repo"}`,
     `Status: ${session.status ?? "unknown"}`,
     ...(session.installation_id != null ? [`Installation: ${session.installation_id}`] : []),
-    ...(session.setup_expires_at ? [`Setup code expires: ${session.setup_expires_at}`] : []),
-    ...(session.read_expires_at ? [`Read access expires: ${session.read_expires_at}`] : [])
+    ...(session.setup_expires_at ? [`Setup code expires: ${localMinute(session.setup_expires_at)}`] : []),
+    ...(session.read_expires_at ? [`Read access expires: ${localMinute(session.read_expires_at)}`] : [])
   ]);
   process.stdout.write(`\nSetup key ${body.setup_key_prefix}… saved in private local config for this repository. Init will use it automatically.\n`);
   if (body.command) {
@@ -369,13 +418,13 @@ export function renderSetupSessionShow(body) {
     `Status: ${session.status ?? "unknown"}`,
     ...(session.repo_full_name ? [`Repository: ${session.repo_full_name}`] : []),
     ...(session.route_id ? [`Route: ${session.route_id}${session.route_name ? ` (${session.route_name})` : ""}`] : []),
-    ...(session.original_model ? [`Incumbent model: ${session.original_model}`] : []),
+    ...(session.original_model ? [`Original model: ${session.original_model}`] : []),
     ...(session.installation_id != null ? [`Installation: ${session.installation_id}`] : []),
-    ...(session.created_at ? [`Created: ${session.created_at}`] : []),
-    ...(session.expires_at ? [`Expires: ${session.expires_at}`] : []),
-    ...(session.used_at ? [`Used: ${session.used_at}`] : []),
-    ...(session.packet_created_at ? [`Packet created: ${session.packet_created_at}`] : []),
-    ...(session.imported_at ? [`Imported: ${session.imported_at}`] : [])
+    ...(session.created_at ? [`Created: ${localMinute(session.created_at)}`] : []),
+    ...(session.expires_at ? [`Expires: ${localMinute(session.expires_at)}`] : []),
+    ...(session.used_at ? [`Used: ${localMinute(session.used_at)}`] : []),
+    ...(session.packet_created_at ? [`Packet created: ${localMinute(session.packet_created_at)}`] : []),
+    ...(session.imported_at ? [`Imported: ${localMinute(session.imported_at)}`] : [])
   ]);
 }
 
@@ -412,7 +461,7 @@ export function renderRouteShow(route) {
   printLines([
     `${route.route_key}${route.name ? ` (${route.name})` : ""}`,
     `State: ${route.state ?? "unknown"}`,
-    `Best: ${route.best_model ?? "unknown"}${route.best_model_evidenced === false ? " (seeded incumbent; no eval evidence)" : ""}`,
+    `Best: ${route.best_model ?? "unknown"}${route.best_model_evidenced === false ? " (the original model; no eval result yet)" : ""}`,
     `Original model: ${route.original_model ?? "unknown"}`,
     `Baseline: ${route.baseline_model ?? "none"}`,
     // ROUTE-005: a baseline pick still being measured; the baseline above holds until it applies.
@@ -448,11 +497,6 @@ export function renderEvalsList(body) {
   }
 }
 
-/** "2026-10-27 18:17Z". */
-function utcMinute(iso) {
-  return typeof iso === "string" && iso.length >= 16 ? `${iso.slice(0, 10)} ${iso.slice(11, 16)}Z` : "-";
-}
-
 function metric(value, format) {
   return typeof value === "number" && Number.isFinite(value) ? format(value) : "-";
 }
@@ -464,13 +508,13 @@ function searchLines(payload) {
   const out = [`Search: ${status.summary}${payload.polling ? "; still running" : ""}`];
   if (payload.spend_usd !== undefined) {
     const usd = payload.spend_usd;
-    const label = usd === null ? "billing history unavailable" : usd > 0 && usd < 0.01 ? "<$0.01" : `$${formatUsd(usd)}`;
+    const label = usd === null ? "billing history unavailable" : `$${formatUsd(usd)}`;
     out.push(`Recorded eval spend: ${label}`);
   }
   const next = Array.isArray(status.next) ? status.next : [];
   if (next.length > 0) {
     out.push("Next:");
-    for (const step of next) out.push(`  ${step.at ? utcMinute(step.at) : "-"}  ${step.text}`);
+    for (const step of next) out.push(`  ${step.at ? localMinute(step.at) : "-"}  ${step.text}`);
   }
   return out;
 }
@@ -480,7 +524,7 @@ export function renderEvalsStatus(payload, { all = false } = {}) {
   const status = payload.search_status;
   const out = [`${payload.route_key} · ${payload.label}`, ...searchLines(payload)];
   if (status.waiting) {
-    out.push(`Waiting: ${status.waiting.reason}${status.waiting.until ? ` until ${utcMinute(status.waiting.until)}` : ""}`);
+    out.push(`Waiting: ${status.waiting.reason}${status.waiting.until ? ` until ${localMinute(status.waiting.until)}` : ""}`);
   }
   const set = status.result_set ?? {};
   const decided = set.decided_result_set_id && set.decided_result_set_id !== set.id ? `; latest decided ${set.decided_result_set_id}` : "";
@@ -504,7 +548,7 @@ export function renderEvalsStatus(payload, { all = false } = {}) {
       const verdict = typeof why === "string" && why !== "" ? `${model.verdict}: ${why}` : model.verdict;
       const notes = [
         model.reused ? "reused" : null,
-        model.breaker_open_until ? `breaker open until ${utcMinute(model.breaker_open_until)}` : null
+        model.breaker_open_until ? `breaker open until ${localMinute(model.breaker_open_until)}` : null
       ].filter(Boolean);
       const metricName = isGradedMetric(model.quality_metric) ? model.quality_metric : viewMetric;
       const graded = gradedResultParts({ metric: metricName, score: model.score });
@@ -516,6 +560,8 @@ export function renderEvalsStatus(payload, { all = false } = {}) {
       );
       if (typeof model.artifacts_url === "string" && model.artifacts_url !== "") out.push(`    artifacts: ${model.artifacts_url}`);
     }
+    const legend = qualityLegend(models.map((model) => isGradedMetric(model.quality_metric) ? model.quality_metric : viewMetric));
+    if (legend) out.push(legend);
   }
   process.stdout.write(`${out.join("\n")}\n`);
 }
@@ -550,14 +596,14 @@ function runCostText(usd) {
  * EVAL-004 / MCP-001: one model's gate result in plain words. A rejection names its limit only
  * when gate_reference carries the server's effective limit; the CLI never computes one.
  */
-function gateText(model, gate, incumbent, viewMetric) {
+function gateText(model, gate, originalModel, viewMetric) {
   const code = model.outcome;
   if (typeof code !== "string" || code === "") return "not compared yet";
   const kind = gate?.kind ?? "baseline";
   const baselineModel = gate?.baseline_model ?? null;
   const reference = kind === "floor"
     ? "the baseline floor"
-    : baselineModel === null ? "the baseline" : baselineModel === incumbent ? "your current model" : `the baseline (${baselineModel})`;
+    : baselineModel === null ? "the baseline" : baselineModel === originalModel ? "the baseline (the original model)" : `the baseline (${baselineModel})`;
   switch (code) {
     case "too_slow":
       return Number.isFinite(gate?.effective_latency_limit_ms) && Number.isFinite(model.p95_latency_ms)
@@ -589,7 +635,7 @@ function tableLines(rows, indent = "  ") {
 
 /**
  * EVAL-016: `benchrouter evals results`. One row per measured model under a Quality, Cost and
- * Speed header, the user's current model marked, and each rejection with its limit. The JSON
+ * Speed header, the original model and the serving model marked, and each rejection with its limit. The JSON
  * output has every model as the server sent it.
  */
 export function renderEvalsResults(body, { all = false } = {}) {
@@ -600,7 +646,7 @@ export function renderEvalsResults(body, { all = false } = {}) {
   const out = [`${body.route_key} · ${body.label}`];
   if (running && measured.length === 0) {
     const pr = typeof body.view_id === "string" && body.view_id.startsWith("pr-") ? ` --pr ${body.view_id.slice(3)}` : "";
-    out.push("The search is running. No model is measured yet.", `Run next: benchrouter evals wait ${body.route_key}${pr} --timeout 45s`);
+    out.push("The search is running. No model is measured yet.", `Run next: ${cliCommand(`evals wait ${body.route_key}${pr} --timeout 45s`)}`);
   }
   if (body.view_id) out.push(`View: ${body.view_id === "production" ? "production" : `${body.view_id} (pull request preview)`}`);
   out.push(...searchLines(body));
@@ -616,10 +662,10 @@ export function renderEvalsResults(body, { all = false } = {}) {
   if (body.current_version && body.version !== body.current_version) {
     out.push(`These results measured ${body.version ?? "no version"}; version ${body.current_version} is being measured.`);
   }
-  out.push(`Serving: ${body.serving_model ?? "none"}; your current model ${body.incumbent ?? "none"}`);
+  out.push(`Serving: ${body.serving_model ?? "none"}. Original model: ${body.original_model ?? "none"}.`);
   if (body.pending_baseline?.message) out.push(body.pending_baseline.message);
   out.push(`Best available: ${body.best_available ?? "none yet"}`);
-  if (body.incumbent && body.best_available === body.incumbent) out.push("Your current model is still the best choice.");
+  if (body.original_model && body.best_available === body.original_model) out.push("The original model is still the best choice.");
   const chain = Array.isArray(body.chain) ? body.chain : [];
   if (chain.length > 0) out.push(`Chain: ${chain.join(" > ")}`);
   if (body.quality_tie?.message) out.push(body.quality_tie.message);
@@ -639,8 +685,8 @@ export function renderEvalsResults(body, { all = false } = {}) {
           ? `${model.pass_count}/${model.cases} passed`
           : `${Math.round(model.pass_rate * 100)}% passed`;
       const notes = [
-        model.model === body.incumbent ? "your current model" : null,
-        model.model === body.serving_model && model.model !== body.incumbent ? "serving" : null,
+        model.model === body.original_model ? "original model" : null,
+        model.model === body.serving_model ? "serving" : null,
         model.role && model.role !== model.outcome && model.role !== "original" && model.role !== "best" ? model.role : null,
         model.measured_version && model.measured_version !== body.version ? `measured ${model.measured_version}` : null
       ].filter(Boolean);
@@ -649,10 +695,12 @@ export function renderEvalsResults(body, { all = false } = {}) {
         quality,
         metric(model.run_cost_usd, runCostText),
         metric(model.p95_latency_ms, (v) => `p95 ${latencyText(v)}`),
-        `${gateText(model, body.gate_reference, body.incumbent, body.quality_metric)}${notes.length > 0 ? ` [${notes.join(", ")}]` : ""}`
+        `${gateText(model, body.gate_reference, body.original_model, body.quality_metric)}${notes.length > 0 ? ` [${notes.join(", ")}]` : ""}`
       ]);
     }
     out.push(...tableLines(rows));
+    const legend = qualityLegend(measured.map((model) => isGradedMetric(model.quality_metric) ? model.quality_metric : body.quality_metric));
+    if (legend) out.push(legend);
   }
   if (models.length > measured.length) out.push(`${models.length - measured.length} model(s) not measured.`);
   // A PR view says why each unmeasured model has no result (untested_reason); production sends null.
@@ -728,7 +776,7 @@ export function renderEvalsModel(body) {
     return;
   }
   const cases = Array.isArray(latest.results) ? latest.results : [];
-  out.push(`Latest run: ${latest.model_run_id ?? latest.id} ${latest.status ?? "unknown"}, ${utcMinute(latest.decided_at ?? latest.created_at)}; ${cases.length} case(s)`);
+  out.push(`Latest run: ${latest.model_run_id ?? latest.id} ${latest.status ?? "unknown"}, ${localMinute(latest.decided_at ?? latest.created_at)}; ${cases.length} case(s)`);
   if (latest.failure) out.push(`Run failure: ${latest.failure.message ?? latest.failure.code ?? JSON.stringify(latest.failure)}`);
   const failing = cases.filter((row) => row.outcome !== "pass");
   // EVAL-004: on a graded run a failing case failed the scorer's pass check; its score still ranks the model.
@@ -748,14 +796,14 @@ export function renderEvalsModel(body) {
   const earlier = (Array.isArray(detail.eval_history) ? detail.eval_history.length : 0) - 1;
   if (earlier > 0) out.push(`Earlier runs: ${earlier} (--json lists them)`);
   if (cases.length > 0) {
-    out.push(`Full output of a case: benchrouter evals case-output ${body.route_key} --run ${latest.model_run_id} --case <case-id>`);
+    out.push(`Full output of a case: ${cliCommand(`evals case-output ${body.route_key} --run ${latest.model_run_id} --case <case-id>`)}`);
   }
   if (failing.length > 0) {
     // EVAL-016: a repository route's eval lives in the repository; a hosted eval changes by pull, edit, draft, approve.
     out.push(detail.repo_owner_login
       ? "Think this case is scored wrong? Fix the case or scorer in the repository's eval files and push."
-      : `Think this case is scored wrong? Run benchrouter evals pull ${body.route_key} --out eval.json, edit the case or scorer, ` +
-        "then benchrouter evals draft --from eval.json and run the approve command it prints.");
+      : `Think this case is scored wrong? Run ${cliCommand(`evals pull ${body.route_key} --out eval.json`)}, edit the case or scorer, ` +
+        `then run ${cliCommand("evals draft --from eval.json")} and run the approve command it prints.`);
   }
   printLines(out);
 }
@@ -800,7 +848,7 @@ export function renderEvalsOverview(body) {
   if (drafts.length > 0) {
     out.push("Open drafts:");
     for (const draft of drafts) {
-      out.push(`  ${draft.draft_id}  ${draft.name}  ${draft.route_key ?? "new route"}  created ${utcMinute(draft.created_at)}  card ${draft.card_hash}`);
+      out.push(`  ${draft.draft_id}  ${draft.name}  ${draft.route_key ?? "new route"}  created ${localMinute(draft.created_at)}  card ${draft.card_hash}`);
     }
   }
   const merge = body.chatgpt_merge;
@@ -822,8 +870,8 @@ export function renderEvalsVersions(body, nextCommand) {
     `${v.case_count} ${v.case_count === 1 ? "case" : "cases"}`,
     v.unreadable ? "unreadable" : typeof v.scorer?.builtin === "string" ? v.scorer.builtin : "-",
     `judge ${v.unreadable ? "-" : v.judge_model ?? "none"}`,
-    `incumbent ${v.unreadable ? "-" : v.incumbent ?? "none"}`,
-    utcMinute(v.created_at),
+    `original model ${v.unreadable ? "-" : v.original_model ?? "none"}`,
+    localMinute(v.created_at),
     `via ${v.created_via}`
   ]);
   const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
@@ -839,7 +887,7 @@ export function renderEvalsDraft(body) {
   printLines([
     body.card_text,
     ...(body.replayed ? ["This request id already made this draft."] : []),
-    `Approve with: benchrouter evals approve ${body.draft_id} --card ${body.card_hash} --yes`
+    `Approve with: ${cliCommand(`evals approve ${body.draft_id} --card ${body.card_hash} --yes`)}`
   ]);
 }
 
@@ -851,19 +899,19 @@ export function renderEvalsApprove(body, searchStatus = null) {
   const route = body.route_key;
   const out = [`Approved version ${body.version_id} for ${route}.${body.replayed ? " (already approved)" : ""}`];
   if (typeof body.group_id === "string" && body.group_id !== "") {
-    out.push(`Group ID: ${body.group_id}. When the user switches the app to this route, create its API key with: benchrouter keys create --product-id ${body.group_id}`);
+    out.push(`Group ID: ${body.group_id}. When the user switches the app to this route, create its API key with: ${cliCommand(`keys create --group-id ${body.group_id}`)}`);
   }
   if (body.result_set_id) {
     out.push(`The search started (result set ${body.result_set_id}).`);
   } else if (searchStatus?.summary || searchStatus?.waiting?.reason) {
     // A wait prints as the server words it (its summary and next steps), else its raw code.
-    const until = searchStatus.waiting?.until ? ` until ${utcMinute(searchStatus.waiting.until)}` : "";
+    const until = searchStatus.waiting?.until ? ` until ${localMinute(searchStatus.waiting.until)}` : "";
     out.push(`The search did not start yet: ${searchStatus.summary || searchStatus.waiting.reason}${until}`);
-    for (const step of Array.isArray(searchStatus.next) ? searchStatus.next : []) out.push(`  ${step.at ? `${utcMinute(step.at)}  ` : ""}${step.text}`);
+    for (const step of Array.isArray(searchStatus.next) ? searchStatus.next : []) out.push(`  ${step.at ? `${localMinute(step.at)}  ` : ""}${step.text}`);
   } else {
-    out.push(`The search did not start yet. To see why, run: benchrouter evals status ${route}`);
+    out.push(`The search did not start yet. To see why, run: ${cliCommand(`evals status ${route}`)}`);
   }
-  out.push("Next:", `  benchrouter evals wait ${route} --timeout 45s`, `  benchrouter evals results ${route}`);
+  out.push("Next:", `  ${cliCommand(`evals wait ${route} --timeout 45s`)}`, `  ${cliCommand(`evals results ${route}`)}`);
   printLines(out);
 }
 
@@ -873,10 +921,14 @@ export function renderEvalsRun(body) {
   );
 }
 
+/** ROUTE-005: how long a pick holds on a repository route. */
+const BASELINE_FILE_NOTE = "On a repository route, this pick holds until a commit changes baseline.model or baseline.reasoning in .benchrouter/benchrouter.yml.";
+
 export function renderBaselineSet(body, reasoningProfile) {
   const setting = reasoningProfile ? ` at ${reasoningProfile}` : "";
   if (body.outcome === "baseline_measurement_queued" || body.outcome === "baseline_measurement_pending") {
-    process.stdout.write(`${body.message}\n`);
+    // The server says whether the pick needs a new run; the CLI prints its words as they are.
+    process.stdout.write(`${body.message}\n${BASELINE_FILE_NOTE}\n`);
     return;
   }
   if (body.already_baseline) {
@@ -892,7 +944,7 @@ export function renderBaselineSet(body, reasoningProfile) {
     return;
   }
   process.stdout.write(
-    `${body.route_key}: baseline set to ${body.baseline_model}${setting} (was ${body.previous_model ?? "none"}) on ${body.result_set_id}.\n`
+    `${body.route_key}: baseline set to ${body.baseline_model}${setting} (was ${body.previous_model ?? "none"}) on ${body.result_set_id}.\n${BASELINE_FILE_NOTE}\n`
   );
 }
 
@@ -903,14 +955,14 @@ export function renderRoutePin(body) {
     `${body.route_key} serves ${body.model}${body.model_available === false ? " (unavailable: re-pin it)" : ""} (${body.route_id})`,
     `Re-pin: ${body.repin_blocked_reason ? `blocked (${body.repin_blocked_reason})` : "allowed"}`,
     ...(history.length > 0 ? ["History:"] : []),
-    ...history.map((entry) => `  ${utcMinute(entry.pinned_at)} to ${entry.ended_at ? utcMinute(entry.ended_at) : "now"}  ${entry.model}`)
+    ...history.map((entry) => `  ${localMinute(entry.pinned_at)} to ${entry.ended_at ? localMinute(entry.ended_at) : "now"}  ${entry.model}`)
   ]);
 }
 
 export function renderRouteCreated(body) {
   printLines([
     `Created ${body.route_key} serving ${body.model} (${body.route_id})${body.group_created ? "; created its group" : ""}.`,
-    `Point the app at it with a key: benchrouter keys create --product-id ${body.product?.productId ?? "<product-id>"}`
+    `Point the app at it with a key: ${cliCommand(`keys create --group-id ${body.product?.productId ?? "<group-id>"}`)}`
   ]);
 }
 
@@ -936,7 +988,7 @@ export function renderRouteActivity(body) {
     `${tranche}: ${a.state} (${a.trigger ?? "no trigger"}); coverage ${a.coverage_status ?? "-"}`,
     `Tranche models: ${a.total_models} total; ${a.terminal_models} done (${a.uploaded_models} measured, ${a.reused_models} reused), ` +
       `${a.failed_models} failed, ${a.running_models} running, ${a.queued_models} queued, ${a.pending_models} pending, ${a.skipped_models} skipped`,
-    `Activity result set: ${a.result_set_id ?? "none"}; requested ${utcMinute(a.requested_at)}, started ${utcMinute(a.started_at)}, completed ${utcMinute(a.completed_at)}`
+    `Activity result set: ${a.result_set_id ?? "none"}; requested ${localMinute(a.requested_at)}, started ${localMinute(a.started_at)}, completed ${localMinute(a.completed_at)}`
   ];
   if (a.github_run_url) out.push(`GitHub run: ${a.github_run_url}`);
   if (a.failure_display) {
@@ -944,7 +996,7 @@ export function renderRouteActivity(body) {
   }
   const recovery = a.failure_summary?.recovery;
   if (recovery && recovery.state !== "none") {
-    out.push(`Recovery: ${recovery.state}, attempt ${recovery.attempt}${recovery.next_at ? `, next ${utcMinute(recovery.next_at)}` : ""}`);
+    out.push(`Recovery: ${recovery.state}, attempt ${recovery.attempt}${recovery.next_at ? `, next ${localMinute(recovery.next_at)}` : ""}`);
   }
   printLines(out);
 }
@@ -959,8 +1011,8 @@ export function renderStartupFailures(body) {
   const out = [];
   for (const failure of failures) {
     out.push(
-      `${failure.context_key} (${failure.purpose}${failure.pr_number ? `, PR #${failure.pr_number}` : ""}): blocked ${utcMinute(failure.blocked_at)}; ` +
-      `automatic retry ${utcMinute(failure.retry_at)}${failure.can_unblock ? "; benchrouter blocks unblock --route " + body.route_key + " clears it" : ""}`
+      `${failure.context_key} (${failure.purpose}${failure.pr_number ? `, PR #${failure.pr_number}` : ""}): blocked ${localMinute(failure.blocked_at)}; ` +
+      `automatic retry ${localMinute(failure.retry_at)}${failure.can_unblock ? `; ${cliCommand(`blocks unblock --route ${body.route_key}`)} clears it` : ""}`
     );
     out.push(`  ${failure.message}`);
     const details = failure.details;
@@ -982,7 +1034,7 @@ export function renderSetupApproval(body) {
   const alternatives = Array.isArray(a.alternatives) ? a.alternatives : [];
   const width = Math.max(0, ...alternatives.map((alt) => alt.canonical_id.length));
   printLines([
-    `${a.repo_full_name} ${a.route_key}: ${a.status}${a.status === "pending" ? `, expires ${utcMinute(a.approval_expires_at)}` : ""}`,
+    `${a.repo_full_name} ${a.route_key}: ${a.status}${a.status === "pending" ? `, expires ${localMinute(a.approval_expires_at)}` : ""}`,
     `Observed model: ${a.observed_model}${a.provider_ref && a.provider_ref !== a.observed_model ? ` (${a.provider_ref})` : ""}; catalog model ${a.canonical_original_model}`,
     `Recommended baseline: ${a.recommended_baseline_model}`,
     ...(a.selected_baseline_model ? [`Approved baseline: ${a.selected_baseline_model}`] : []),
@@ -990,12 +1042,12 @@ export function renderSetupApproval(body) {
     ...alternatives.map((alt) =>
       `  ${alt.canonical_id.padEnd(width)}  ${alt.relation_type}  ${alt.tier}` +
       `${typeof alt.price_multiple === "number" ? `  ${alt.price_multiple.toFixed(2)}x price` : ""}  ${alt.reason}`),
-    ...(a.status === "pending" ? [`Approve with: benchrouter setup approve ${a.context_id} --model <model-id>`] : [])
+    ...(a.status === "pending" ? [`Approve with: ${cliCommand(`setup approve ${a.context_id} --model <model-id>`)}`] : [])
   ]);
 }
 
 export function renderArchive(body) {
-  process.stdout.write(`Archived ${body.route_key} at ${body.archived_at}.\n`);
+  process.stdout.write(`Archived ${body.route_key} at ${localMinute(body.archived_at)}.\n`);
 }
 
 export function renderUnarchive(body) {
@@ -1289,7 +1341,7 @@ export function renderUnblock(repos) {
     ];
     if (refresh.length > 0) parts.push(`snapshot refresh restarted for ${refresh.join(", ")}`);
     if (still.length > 0) parts.push(`still blocked: ${still.map((block) => `${block.kind} (${blockScope(block)}): ${block.how_to_clear}`).join("; ")}`);
-    if (failed.length > 0) parts.push(`failed while blocked: ${failed.map((set) => `${set.result_set_id} (benchrouter evals retry --result-set ${set.result_set_id})`).join(", ")}`);
+    if (failed.length > 0) parts.push(`failed while blocked: ${failed.map((set) => `${set.result_set_id} (${cliCommand(`evals retry --result-set ${set.result_set_id}`)})`).join(", ")}`);
     process.stdout.write(`${repo.repo_full_name}: ${parts.join("; ")}\n`);
   }
 }
@@ -1347,7 +1399,7 @@ function databricksEvalLines(e) {
     `  ${e.route_key}: ${e.state}`,
     `    Folder: ${e.eval_folder}`,
     `    Revision: desired ${e.desired_revision}; active ${dbxValue(e.active_revision)}; digest ${dbxValue(e.active_digest)}`,
-    `    Eval ${e.id}; binding ${e.binding_id}; updated ${e.updated_at}`
+    `    Eval ${e.id}; binding ${e.binding_id}; updated ${localMinute(e.updated_at)}`
   ];
   if (e.grant_needed) {
     const g = e.grant_needed;
@@ -1391,20 +1443,20 @@ export function renderDatabricksRead(value) {
       `  Binding: ${b.id}; account: ${b.account_id}; workspace: ${b.workspace_id}`,
       `  Databricks account: ${dbxValue(b.databricks_account_id)}; warehouse: ${dbxValue(b.warehouse_id)}`,
       `  Secret scope: ${dbxValue(b.secret_scope)}; agent version: ${dbxValue(b.last_agent_version)}`,
-      `  Created: ${b.created_at}; updated: ${b.updated_at}`,
+      `  Created: ${localMinute(b.created_at)}; updated: ${localMinute(b.updated_at)}`,
       `  Disconnect requested: ${dbxValue(b.disconnect_requested_at)}; closed reason: ${dbxValue(b.closed_reason)}`,
       '', 'Setup items'
     ];
     if (!detail.setup_items.length) lines.push('  None.');
     for (const item of detail.setup_items) {
-      lines.push(`  ${item.kind} ${item.target}: ${item.state}`, `    Queued: ${item.queued_at}`,
+      lines.push(`  ${item.kind} ${item.target}: ${item.state}`, `    Queued: ${localMinute(item.queued_at)}`,
         ...databricksFailureLines(item.failure, '    '));
     }
     lines.push('', 'Exposures');
     if (!detail.exposures.length) lines.push('  None.');
     for (const e of detail.exposures) {
       lines.push(`  ${e.route_key}: ${e.state}`, `    Endpoint: ${e.endpoint_name}`, `    Provider service: ${e.provider_service_name}`,
-        `    Updated: ${e.updated_at}`, ...databricksFailureLines(e.failure, '    '));
+        `    Updated: ${localMinute(e.updated_at)}`, ...databricksFailureLines(e.failure, '    '));
     }
     lines.push('', 'Evals');
     if (!detail.evals.length) lines.push('  None.');

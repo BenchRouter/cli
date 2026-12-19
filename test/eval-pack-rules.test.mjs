@@ -77,7 +77,7 @@ async function initWith(t, root, evalPack) {
   const server = await setupServer(t);
   await writeFile(path.join(root, "eval-pack.json"), `${JSON.stringify(evalPack)}\n`);
   const result = await runCli(["init", "--setup-key", "br_setup_fixture", "--route", "app/web", "--name", "Web",
-    "--incumbent-model", "openai/gpt-4o-mini", "--eval-pack", "eval-pack.json", "--api-family", "openai_chat_completions",
+    "--original-model", "openai/gpt-4o-mini", "--eval-pack", "eval-pack.json", "--api-family", "openai_chat_completions",
     "--repo", "example/app", "--api-url", server.url, "--output-dir", root], root);
   return { result, bodies: server.bodies };
 }
@@ -135,7 +135,7 @@ test("the overlap error names the file and explains both lists, exactly", async 
   assert.equal(result.stderr, "--eval-pack for route app/web: input_refs and acceptance_refs both list apps/web/eval/run.mjs. " +
     "A file is either data the evaluator reads (input_refs) or part of what decides quality (acceptance_refs); " +
     "an evaluator that holds the checks goes in acceptance_refs.\n" +
-    "If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n");
+    "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n");
   assert.equal(bodies.length, 0);
 });
 

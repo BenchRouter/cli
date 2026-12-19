@@ -141,7 +141,7 @@ export async function runPendingSpSteps(workspace, br, steps, binding, admin, wa
         if (!['eval folder is missing', 'eval manifest is missing', 'cases table is missing'].includes(reason)) {
           const pending = { kind, id: item.id, action: step.action, object: step.object, target: spStepTarget(step), reason };
           pending_steps.push(pending);
-          warn(`Warning: Pending ${kind} ${item.id}: ${step.action} on ${step.object} ${pending.target}. Reason: ${reason}. Fix the eval manifest and re-run benchrouter databricks connect.`);
+          warn(`Warning: Pending ${kind} ${item.id}: ${step.action} on ${step.object} ${pending.target}. Reason: ${reason}. Fix the eval manifest and re-run npx --yes benchrouter@latest databricks connect.`);
           continue;
         }
       }
@@ -152,7 +152,7 @@ export async function runPendingSpSteps(workspace, br, steps, binding, admin, wa
       const owner = error.owner ?? await stepOwner(workspace, step, diagnostic);
       const pending = { kind, id: item.id, action: step.action, object: step.object, target: spStepTarget(step), owner };
       pending_steps.push(pending);
-      warn(`Warning: Pending ${kind} ${item.id}: ${step.action} on ${step.object} ${pending.target}. Owner: ${owner}. Re-run benchrouter databricks connect as that owner or a metastore admin.`);
+      warn(`Warning: Pending ${kind} ${item.id}: ${step.action} on ${step.object} ${pending.target}. Owner: ${owner}. Re-run npx --yes benchrouter@latest databricks connect as that owner or a metastore admin.`);
     }
   }
   if (done.length) await br(customerPaths.databricksCleanup(binding.id, { done }));

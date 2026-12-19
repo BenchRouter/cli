@@ -40,7 +40,7 @@ To set up a repository by hand with the GitHub path:
 
 ```bash
 npx --yes benchrouter@latest login
-npx --yes benchrouter@latest init --route product/route --name "Route Name" --incumbent-model provider/model --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
+npx --yes benchrouter@latest init --route group/route --name "Route Name" --original-model provider/model --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
 npx --yes benchrouter@latest doctor
 ```
 
@@ -69,9 +69,9 @@ shows the repository. If the repository has no BenchRouter group, run
 
 ```bash
 npx --yes benchrouter@latest init \
-  --route product/route \
+  --route group/route \
   --name "Route Name" \
-  --incumbent-model provider/model \
+  --original-model provider/model \
   --base-url-env OPENAI_BASE_URL \
   --api-family openai_chat_completions
 ```
@@ -90,7 +90,7 @@ Pass `--eval-command "pnpm run test:customer"` only when an existing customer
 test command is used for local capture. Without it, setup emits no
 `capture_command`. The signed CI runtime command is separate.
 
-For a direct-provider incumbent, also pass `--provider-id <id>` and
+For a direct-provider original model, also pass `--provider-id <id>` and
 `--provider-ref <exact-ref>`. Pass both or neither.
 
 Pass `--base-url-env <NAME>` for each call site. If a call site hardcodes its
@@ -109,7 +109,7 @@ keeps the local entry and writes only the `--api-family` you pass into its
 `call_site.api_family` (and into a repository-executable eval's `api_family`).
 
 BenchRouter preserves that exact observed tuple during setup. If the canonical
-incumbent cannot serve, `init` stops and lists only replacements backed by
+original model cannot serve, `init` stops and lists only replacements backed by
 catalog evidence. The CLI prints the browser approval page. A signed-in GitHub
 user with repository write access selects the replacement there. Then rerun the
 exact same `init` command unchanged. The server binds the browser approval to
@@ -240,7 +240,7 @@ When you activate the route, configure the application host with the stored key.
 Set its base URL variable to the BenchRouter SDK base URL and send the route ID as
 the model. For example, keep `OPENAI_API_KEY` and `OPENAI_BASE_URL` for an OpenAI SDK.
 If the call site hard-codes a model, change it to send the route ID. For example,
-set `OPENAI_MODEL=product/route` and pass `model: process.env.OPENAI_MODEL` in the SDK call.
+set `OPENAI_MODEL=group/route` and pass `model: process.env.OPENAI_MODEL` in the SDK call.
 Use the same base URL and route ID in your local configuration.
 If you lose the key, create a replacement at https://benchrouter.com/keys.
 
@@ -263,13 +263,13 @@ before changing the call site, eval cases, or scorer.
 
 ## Multiple routes
 
-Repeat `--route`, `--name`, and `--incumbent-model` in the same order:
+Repeat `--route`, `--name`, and `--original-model` in the same order:
 
 ```bash
 benchrouter init \
-  --route product/route-a --name "Route A" --incumbent-model provider/model-a \
+  --route group/route-a --name "Route A" --original-model provider/model-a \
   --eval-pack eval/route-a-pack.json \
-  --route product/route-b --name "Route B" --incumbent-model provider/model-b \
+  --route group/route-b --name "Route B" --original-model provider/model-b \
   --eval-pack eval/route-b-pack.json \
   --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
 ```
@@ -329,7 +329,7 @@ families and `https://api.benchrouter.com` for `anthropic_messages`, because the
 Anthropic SDK adds its own `/v1/messages` path. A route without
 `call_site.api_family` gets no value; the checklist names the missing field.
 
-`doctor` defaults to evaluation checks. It does not require production wiring or an API key and never implicitly makes a provider call. Use `--phase activation --route product/route` to check one selected call site.
+`doctor` defaults to evaluation checks. It does not require production wiring or an API key and never implicitly makes a provider call. Use `--phase activation --route group/route` to check one selected call site.
 
 Both phases send the exact `.benchrouter/benchrouter.yml` text to the read-only
 server manifest check when the repo is known. Doctor prefers your account login
@@ -365,7 +365,7 @@ current health check.
 ```bash
 benchrouter doctor --repo owner/repo --skip-github-workflow
 benchrouter doctor --full
-benchrouter doctor --phase activation --route product/route --repo owner/repo --check-default-branch
+benchrouter doctor --phase activation --route group/route --repo owner/repo --check-default-branch
 ```
 
 Use `--skip-github-workflow` when `gh` is unavailable or the workflow does not
@@ -435,7 +435,7 @@ benchrouter account token save --account-token br_ctrl_...
 benchrouter billing show|activity|statement [--json]
 benchrouter billing top-up --amount 25 [--yes]
 benchrouter billing auto-reload setup --threshold <usd> --amount <usd> | disable
-benchrouter keys list [--product-id <id>] [--json]
+benchrouter keys list [--group-id <id>] [--json]
 benchrouter keys create|disable|enable|revoke
 benchrouter repos list|refresh
 benchrouter setup status [--repo owner/repo]
@@ -467,7 +467,7 @@ benchrouter baseline set <route-key> --result-set <id> --model <id> [--reasoning
 benchrouter databricks connect|status|add-eval|disconnect
 ```
 
-A route is always named by its route key, such as `product/route`: as a positional
+A route is always named by its route key, such as `group/route`: as a positional
 `<route-key>` or as `--route <route-key>`. `routes archive` and `routes unarchive`
 take the same key. When several archived routes share a key, `unarchive` lists them;
 pass the archived route's id from `routes list`. A route key names one route across
@@ -502,9 +502,14 @@ benchrouter evals approve <draft-id> --card <card-hash> --yes
 `evals approve` says whether the first search started. When it did not, it says
 why (for example, the workspace has no funds) and what to run. It ends with
 `evals wait <route-key> --timeout 45s` and `evals results <route-key>`.
+`evals wait` exits 0 when the search settles and also when it is still running
+at `--timeout`. In that case its last line starts with `Still running:` and
+gives the command to run again; `--json` has `"wait": {"done": false}`.
 
 `evals results` prints one row per measured model with its Quality (on your
-eval), Cost per run and Speed (p95 latency), and marks your current model. A
+eval), Cost per run and Speed (p95 latency), and marks the original model and
+the serving model. Quality is the pass rate, or the mean score for a graded
+scorer; a legend line says which number to report. A
 rejected model names its limit when BenchRouter sends it, for example `too slow:
 p95 8.4 s against a limit of 4.4 s`. While the search runs and no model is measured
 yet, the first lines say so and give the `evals wait` command. Of the models not
@@ -576,21 +581,20 @@ Pass exactly one of `--group <name>` or `--group-id <id>`. `--group-slug <slug>`
 requires `--group`. Slugs default to the names. Creating a new group requires an
 account owner. The request sends `group: {name, slug?}` or `group_id`.
 The response keeps the internal `product` field and reports `group_created`.
-To create an API key for the group, use `benchrouter keys create --product-id <id>`.
-That endpoint still requires `product_id`.
+To create an API key for the group, use `npx --yes benchrouter@latest keys create --group-id <id>`.
 
-`status` shows each route, incumbent, current best model, production wiring state,
+`status` shows each route, its original model, current best model, production wiring state,
 latest eval state, and production result-set ID. Use `status --json` when an agent
 or script must prove that the route has received a production call and identify
 the exact evidence used in production.
 
-`frontier` shows the incumbent, best model, and ranked alternatives.
+`frontier` shows the original model, best model, and ranked alternatives.
 
 `failures` shows failed cases from the latest model run. Pass a model ID to
 select the latest run for that model.
 
 `explain` calls the server model-explanation endpoint and states whether a model
-is the incumbent, best pick, an eligible alternative, or outside the eligible
+is the original model, best pick, an eligible alternative, or outside the eligible
 frontier. Pass `--route` when a repository has more than one route.
 
 `keys revoke <key-id>` calls `POST /v1/dashboard/api-keys/:keyId/revoke` and
@@ -598,13 +602,13 @@ prints non-secret key metadata. Revocation is immediate: any application still
 using that key stops authenticating.
 
 A group can have several active API keys at once, so a rotation has no
-downtime: `keys create --product-id <id>`, deploy the new key, then
+downtime: `keys create --group-id <id>`, deploy the new key, then
 `keys disable <old-key-id>` (`keys enable` undoes it), then `keys revoke` when
 nothing uses the old key. By default, `keys create` stores the new key in
 `.benchrouter/runtime-key`. `keys create --yes --json` returns the file path
-and key metadata. Use `keys create --product-id <id> --yes --stdout` to pipe
+and key metadata. Use `keys create --group-id <id> --yes --stdout` to pipe
 only the key to another command. The CLI refuses `--stdout` when stdout is a
-terminal. `keys list --product-id <id>` lists one group's keys.
+terminal. `keys list --group-id <id>` lists one group's keys.
 
 `setup create` starts a setup session and saves the key in private local config
 for the repository. Run the printed `init` command from the repository root.
@@ -620,7 +624,7 @@ to the repository in your browser. The CLI refreshes every 5 seconds for up to
 To add a route to a repository that already has BenchRouter:
 
 1. Sign in with `benchrouter login`.
-2. Rerun `init` with the new route's `--route`, `--name`, `--incumbent-model`,
+2. Rerun `init` with the new route's `--route`, `--name`, `--original-model`,
    `--api-family` and `--base-url-env`. Include `--eval-pack` for a
    repository-executable eval. `init` adds the route to `benchrouter.yml` and
    keeps the existing routes. (`benchrouter setup create --intent new_route`
@@ -682,10 +686,10 @@ the user approves the write.
 
 ## Model IDs
 
-`models` prints the current BenchRouter catalog. A route incumbent can be an
+`models` prints the current BenchRouter catalog. A route's original model can be an
 exact OpenRouter model that is not an automatic candidate. If BenchRouter cannot
-resolve the incumbent identity, stop for catalog review. Do not substitute a
-model or remove the observed provider metadata. If a resolved incumbent cannot
+resolve the original model's identity, stop for catalog review. Do not substitute a
+model or remove the observed provider metadata. If a resolved original model cannot
 serve, open the server-provided browser approval page. Then rerun the exact same
 `init` command unchanged.
 

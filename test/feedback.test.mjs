@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION } from "../src/version.mjs";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { localMinute } from "../src/render.mjs";
 
 const cli = fileURLToPath(new URL("../bin/benchrouter.mjs", import.meta.url));
 const sent = { object: "customer_feedback", id: "fb_test", kind: "other", created_at: "2026-11-04T12:00:00Z" };
@@ -112,8 +113,9 @@ for (const [status, body, expected, headers] of errors) test(`feedback safely ex
     assert.ok(!result.stderr.includes("REMOTE_SECRET"));
     assert.ok(!result.stderr.includes(hint));
     if (status === 429) {
-      const date = message.slice(message.indexOf("Retry after ") + 12).trim().slice(0, -1);
-      assert.ok(Date.parse(date) >= Date.now() + 55000, "Retry-After reported as a future time");
+      // Retry-After 60 prints as a local time about a minute from now, with the zone named.
+      const soon = [0, 60000, 120000].map((offset) => `Retry after ${localMinute(new Date(Date.now() - 60000 + offset + 60000).toISOString())}.`);
+      assert.ok(soon.some((line) => message.includes(line)), message);
     }
   }
   assert.equal(server.requests.length, status === 503 ? 4 : 2);
@@ -144,7 +146,7 @@ test("the generic error hint appears only in human fail output", { timeout: 4900
   const root = await target(t);
   const human = await run(root, ["routes", "list"]);
   assert.equal(human.status, 1);
-  assert.ok(human.stderr.includes(`${hint} benchrouter feedback --kind doc_gap '<what happened>'`));
+  assert.ok(human.stderr.includes(`${hint} npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'`));
   const json = await run(root, ["routes", "list", "--json"]);
   assert.equal(json.status, 1);
   assert.ok(!JSON.parse(json.stderr).error.message.includes(hint));

@@ -6,7 +6,7 @@
   "version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
   "current_version": "7a88d88b1b233f172ddc71127b114dfc3f102438",
   "serving_model": "qwen/qwen4-35b-a3b:tee",
-  "incumbent": "anthropic/claude-haiku-4.5",
+  "original_model": "anthropic/claude-haiku-4.5",
   "best_available": "qwen/qwen4-35b-a3b:tee",
   "chain": [
     "qwen/qwen4-35b-a3b:tee",

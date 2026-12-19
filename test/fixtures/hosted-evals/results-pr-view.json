@@ -6,7 +6,7 @@
   "version": "c240734b5982ba73c673df70aa228ae2ce263f43",
   "current_version": "7415b8e1b3ba3d24e69a003f7e3515768419b0a4",
   "serving_model": "inception/mercury-2.5",
-  "incumbent": "google/gemini-3.8-flash",
+  "original_model": "google/gemini-3.8-flash",
   "best_available": "google/gemma-4-31b-it",
   "chain": [
     "google/gemma-4-31b-it",

@@ -2,6 +2,7 @@ import { LOGIN_COMMAND, resolveAccountToken, resolveRepoToken, SavedLoginOriginM
 import { apiRequest, ApiError, defaultApiUrl } from "./http.mjs";
 import { CLI_VERSION } from "./version.mjs";
 import { readKitVersion } from "./generated-kit.mjs";
+import { localMinute } from "./render.mjs";
 
 const KINDS = new Set(["question", "doc_gap", "bug", "other"]);
 const AUTH_CODES = new Set(["auth_required", "control_token_invalid", "control_token_expired"]);
@@ -87,10 +88,10 @@ function retryHint(value) {
     const seconds = Number(value);
     if (Number.isSafeInteger(seconds) && seconds >= 0 && String(seconds) === value) {
       const date = new Date(Date.now() + seconds * 1000);
-      if (Number.isFinite(date.getTime())) return `Retry after ${date.toISOString()}.`;
+      if (Number.isFinite(date.getTime())) return `Retry after ${localMinute(date.toISOString())}.`;
     }
     const date = new Date(value);
-    if (Number.isFinite(date.getTime()) && date.toUTCString() === value) return `Retry after ${date.toISOString()}.`;
+    if (Number.isFinite(date.getTime()) && date.toUTCString() === value) return `Retry after ${localMinute(date.toISOString())}.`;
   }
   return "Retry in 24 hours.";
 }

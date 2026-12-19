@@ -7,7 +7,7 @@
       "name": "Grouping",
       "gated": false,
       "original_model": "openai/gpt-6-luna",
-      "incumbent_lineage": {
+      "original_model_lineage": {
         "observed_model": "openai/gpt-6-luna",
         "observed_provider_id": null,
         "observed_provider_ref": null,

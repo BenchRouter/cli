@@ -69,7 +69,7 @@ test("evals status --pr reads the preview context from the route catalog", async
     "validation/request-router · PR #76 preview",
     "Search: Searching: 0 of 4 eligible, broad search owed, next batch 18:17Z",
     "Next:",
-    "  2026-10-27 18:17Z  A broad search resumes at the next batch (up to 10 contexts a batch)."
+    "  2026-10-27 14:17 EDT  A broad search resumes at the next batch (up to 10 contexts a batch)."
   ]);
   assert.deepEqual(replay.requests.map((request) => request.url), ["/v1/dashboard/routes/validation/request-router/catalog"]);
 });

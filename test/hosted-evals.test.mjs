@@ -54,7 +54,7 @@ test("evals overview and results print the hosted-eval reads (MCP-001, EVAL-016)
     "  pinned-smoke/br-b4-smoke  eval no_eval  serving google/gemini-2.5-flash-lite (no eval evidence)  saved $0.00  (Pinned, no eval)",
     "  timeywimey/voice-places   eval up_to_date  serving deepseek/deepseek-v4-flash  saved $0.04  (patelnav/timeywimey)",
     "Open drafts:",
-    "  evd_fcba62966ce2409c90a4abc455ec0b9a  Smoke 608  new route  created 2026-10-24 16:51Z  card sha256:d7fae541efbad30267aa3f81a17d2c2a265a3eb4a38255492dcc9d4dbb5cc332",
+    "  evd_fcba62966ce2409c90a4abc455ec0b9a  Smoke 608  new route  created 2026-10-24 12:51 EDT  card sha256:d7fae541efbad30267aa3f81a17d2c2a265a3eb4a38255492dcc9d4dbb5cc332",
     ""
   ].join("\n"));
 
@@ -65,8 +65,8 @@ test("evals overview and results print the hosted-eval reads (MCP-001, EVAL-016)
     "Search: Done: 5 of 4 eligible",
     "Recorded eval spend: $0.71",
     "Next:",
-    "  2026-10-28 18:17Z  Background coverage checks one more challenger at the next batch.",
-    "Serving: deepseek/deepseek-v4-flash; your current model anthropic/claude-haiku-4.5",
+    "  2026-10-28 14:17 EDT  Background coverage checks one more challenger at the next batch.",
+    "Serving: deepseek/deepseek-v4-flash. Original model: anthropic/claude-haiku-4.5.",
     "Best available: sao10k/l3-lunaris-8b",
     "Chain: sao10k/l3-lunaris-8b > mistralai/voxtral-small-24b-2507 > microsoft/phi-4 > meta-llama/llama-3.1-8b-instruct > openai/gpt-5.6-luna",
     "Models:",
@@ -78,7 +78,7 @@ test("evals overview and results print the hosted-eval reads (MCP-001, EVAL-016)
     "  openai/gpt-6-luna                 10/10 passed  $0.0005/run  p95 21.5 s  too slow",
     "  openai/gpt-5.6-luna               10/10 passed  $0.0014/run  p95 3.4 s   baseline",
     "  deepseek/deepseek-v4-flash        10/10 passed  $0.0029/run  p95 4.5 s   too slow [serving]",
-    "  anthropic/claude-haiku-4.5        10/10 passed  $0.0209/run  p95 3.1 s   too expensive [your current model]",
+    "  anthropic/claude-haiku-4.5        10/10 passed  $0.0209/run  p95 3.1 s   too expensive [original model]",
     "1 model(s) not measured.",
     ""
   ].join("\n"));
@@ -99,7 +99,7 @@ test("evals results --pr reads that pull request's view and prints its quality t
   assert.ok(lines.includes("Best available: google/gemma-4-31b-it"), human.stdout);
   assert.ok(lines.includes("Chain: google/gemma-4-31b-it > particle-ai/particle-1 > google/gemini-3.8-flash"), human.stdout);
   assert.ok(lines.includes(resultsPrView.quality_tie.message), human.stdout);
-  assert.ok(lines.includes("Serving: inception/mercury-2.5; your current model google/gemini-3.8-flash"), human.stdout);
+  assert.ok(lines.includes("Serving: inception/mercury-2.5. Original model: google/gemini-3.8-flash."), human.stdout);
 
   const json = await runCli(["evals", "results", "iphonesize/comparison-copy", "--pr", "99", "--api-url", replay.url, ...token, "--json"]);
   assert.equal(json.status, 0, json.stderr);
@@ -156,8 +156,8 @@ test("evals results labels quality, cost and speed, marks the current model and 
     "  deepseek/deepseek-v4.1-flash-1214  10/10 passed  $0.0010/run  p95 1.0 s   eligible, rank 3",
     "  microsoft/phi-4                    10/10 passed  $0.0011/run  p95 1.3 s   eligible, rank 4",
     "  openai/gpt-6-luna                  10/10 passed  $0.0005/run  p95 21.5 s  too slow",
-    "  anthropic/claude-haiku-4.5         10/10 passed  $0.0209/run  p95 3.0 s   baseline [your current model]",
-    "  upstage/solar-mini-4-5             9/10 passed   $0.0002/run  p95 733 ms  below your current model",
+    "  anthropic/claude-haiku-4.5         10/10 passed  $0.0209/run  p95 3.0 s   baseline [original model]",
+    "  upstage/solar-mini-4-5             9/10 passed   $0.0002/run  p95 733 ms  below the baseline (the original model)",
     "1 model(s) not measured.",
     "  allenai/olmo-3-32b-think: No serving endpoint now.",
     ""
@@ -203,7 +203,7 @@ test("evals results stays short while the search runs and lists the rest with --
   assert.deepEqual(lines.slice(0, 3), [
     `${route} · ${resultsSearchRunning.label}`,
     "The search is running. No model is measured yet.",
-    `Run next: benchrouter evals wait ${route} --timeout 45s`
+    `Run next: npx --yes benchrouter@latest evals wait ${route} --timeout 45s`
   ]);
   // results_state says "final" while search_status says the search runs; the search status wins.
   assert.equal(resultsSearchRunning.results_state, "final");
@@ -312,14 +312,14 @@ test("evals model prints a model's failing cases and evals case-output prints an
     "timeywimey/voice-places / bytedance-seed/seed-2.0-mini · your eval, version 6ebfa4f47deae9c97cc02efb947875ee33875d50",
     "Context: Production; role none",
     "Result: pass 0/10 (0.000)  cost $0.0038  p95 -",
-    `Latest run: ${run} decided, 2026-08-05 21:37Z; 10 case(s)`,
+    `Latest run: ${run} decided, 2026-08-05 17:37 EDT; 10 case(s)`,
     "Failing cases: 10",
     "  additive_preserves_existing      critical  assertion_failure: The case reported a failure. (output archived)"
   ]);
   assert.equal(lines[11], "  add_and_set_home_new_by_address            assertion_failure: The case reported a failure. (output archived)");
   assert.deepEqual(lines.slice(-4), [
     "Earlier runs: 1 (--json lists them)",
-    `Full output of a case: benchrouter evals case-output timeywimey/voice-places --run ${run} --case <case-id>`,
+    `Full output of a case: npx --yes benchrouter@latest evals case-output timeywimey/voice-places --run ${run} --case <case-id>`,
     "Think this case is scored wrong? Fix the case or scorer in the repository's eval files and push.",
     ""
   ]);
@@ -347,12 +347,12 @@ test("evals draft sends the cases file and scorer file as the documented draft b
 
   const draft = await runCli([
     "evals", "draft", "--name", "Ticket labels", "--cases", path.join(dir, "cases.jsonl"), "--scorer", path.join(dir, "scorer.json"),
-    "--incumbent", "openai/gpt-5.4-mini", "--api-url", replay.url, ...token
+    "--original-model", "openai/gpt-5.4-mini", "--api-url", replay.url, ...token
   ]);
   assert.equal(draft.status, 0, draft.stderr);
-  assert.equal(draft.stdout, `${draftResponse.card_text}\nApprove with: benchrouter evals approve evd_ticket_labels --card ${cardHash} --yes\n`);
+  assert.equal(draft.stdout, `${draftResponse.card_text}\nApprove with: npx --yes benchrouter@latest evals approve evd_ticket_labels --card ${cardHash} --yes\n`);
   assert.deepEqual(replay.requests.map((request) => request.body), [
-    { name: "Ticket labels", cases_jsonl: cases, scorer, judge_model: null, incumbent: "openai/gpt-5.4-mini" }
+    { name: "Ticket labels", cases_jsonl: cases, scorer, judge_model: null, original_model: "openai/gpt-5.4-mini" }
   ]);
 
   const badScorer = await runCli(["evals", "draft", "--name", "x", "--cases", path.join(dir, "cases.jsonl"), "--scorer", path.join(dir, "bad.json"), "--api-url", replay.url, ...token]);
@@ -402,11 +402,11 @@ test("evals draft sends the chosen group and explains the recorded missing-group
   const { error } = JSON.parse(missing.stderr);
   assert.equal(error.code, "group_required");
   assert.ok(error.message.includes(groupRequired.error.message));
-  assert.match(error.message, /--group <name>.*--group-id <id>.*benchrouter groups list/);
+  assert.match(error.message, /--group <name>.*--group-id <id>.*npx --yes benchrouter@latest groups list/);
 
   const human = await runCli(args);
   assert.equal(human.status, 1);
-  assert.match(human.stderr, /--group <name>.*--group-id <id>.*benchrouter groups list/);
+  assert.match(human.stderr, /--group <name>.*--group-id <id>.*npx --yes benchrouter@latest groups list/);
 
   // Use the recorded refusal to capture the outgoing bodies without creating drafts.
   await runCli([...args, "--group", "Support desk"]);
@@ -435,7 +435,7 @@ test("evals draft sends the chosen group and explains the recorded missing-group
 test("evals draft and baseline set help explain the input contracts", async () => {
   const draft = await runCli(["evals", "draft", "--help"]);
   assert.equal(draft.status, 0, draft.stderr);
-  for (const field of ["response_format", "reference_output", "scorer_metadata.expected", "json_structure@1", "field_match@1", "judge_compare@1", "--incumbent"]) {
+  for (const field of ["response_format", "reference_output", "scorer_metadata.expected", "json_structure@1", "field_match@1", "judge_compare@1", "--original-model"]) {
     assert.ok(draft.stdout.includes(field), `Missing ${field} from evals draft help`);
   }
   assert.match(draft.stdout, /json_exact@1\s+\{ expected, key_order\?, numbers\? \}/);
@@ -465,7 +465,7 @@ test("baseline set sends reasoning_profile only when given and prints the measur
   const pending = {
     ...queued,
     outcome: "baseline_measurement_pending",
-    message: "BenchRouter will measure vendor/model-a (effort:low@2) when this route's current evaluation finishes; the baseline switches when that measurement finishes.",
+    message: "vendor/model-a (effort:low@2) has no result in this result set. BenchRouter measures it in one new run when this route's open search closes; the baseline switches when that run finishes.",
     result_set_id: null,
     model_run_id: null
   };
@@ -481,7 +481,9 @@ test("baseline set sends reasoning_profile only when given and prints the measur
     const withProfile = await runCli([...base, "--reasoning-profile", "effort:low@2", "--api-url", measuring.url]);
     assert.equal(withProfile.status, 0, withProfile.stderr);
     assert.deepEqual(measuring.requests.map((r) => r.body), [{ model: "vendor/model-a", reasoning_profile: "effort:low@2" }]);
-    assert.equal(withProfile.stdout, `${answer.message}\n`);
+    // ROUTE-005: the server's words as sent, then how long the pick holds on a repository route.
+    assert.equal(withProfile.stdout, `${answer.message}\nOn a repository route, this pick holds until a commit changes baseline.model or baseline.reasoning in .benchrouter/benchrouter.yml.\n`);
+    assert.ok(!withProfile.stdout.includes("will measure"));
   }
 });
 
@@ -513,8 +515,8 @@ test("evals approve needs --yes in JSON mode, then posts the card hash for the d
     `Approved version ${currentId} for ticket-labels/main.`,
     "The search started (result set erset_1).",
     "Next:",
-    "  benchrouter evals wait ticket-labels/main --timeout 45s",
-    "  benchrouter evals results ticket-labels/main",
+    "  npx --yes benchrouter@latest evals wait ticket-labels/main --timeout 45s",
+    "  npx --yes benchrouter@latest evals results ticket-labels/main",
     ""
   ].join("\n"));
   assert.deepEqual(replay.requests.map((request) => request.body), [{ card_hash: cardHash }]);
@@ -540,11 +542,11 @@ test("evals approve says why the search did not start and prints the group ID", 
   assert.equal(human.status, 0, human.stderr);
   assert.equal(human.stdout, [
     `Approved version ${currentId} for ticket-labels/main.`,
-    "Group ID: prod_ticket_labels. When the user switches the app to this route, create its API key with: benchrouter keys create --product-id prod_ticket_labels",
+    "Group ID: prod_ticket_labels. When the user switches the app to this route, create its API key with: npx --yes benchrouter@latest keys create --group-id prod_ticket_labels",
     "The search did not start yet: Waiting (billing required): 0 of 4 eligible",
     "Next:",
-    "  benchrouter evals wait ticket-labels/main --timeout 45s",
-    "  benchrouter evals results ticket-labels/main",
+    "  npx --yes benchrouter@latest evals wait ticket-labels/main --timeout 45s",
+    "  npx --yes benchrouter@latest evals results ticket-labels/main",
     ""
   ].join("\n"));
   assert.doesNotMatch(human.stdout, /null/);
@@ -595,7 +597,7 @@ const versionsPath = "GET /v1/hosted-evals/support%2Ftriage/versions";
 const version = {
   version_id: currentId, parent_version_id: previousId, is_current: true,
   created_at: "2026-12-18T00:00:00.000Z", created_via: "cli", content_hash: "sha256:abc",
-  case_count: 2, template_slug: null, name: "Ticket triage", incumbent: "openai/gpt-5.4-mini",
+  case_count: 2, template_slug: null, name: "Ticket triage", original_model: "openai/gpt-5.4-mini",
   scorer: { builtin: "field_match@1", params: { field: "label" } }, judge_model: null
 };
 const pulled = {
@@ -607,7 +609,7 @@ const pulled = {
 };
 const editable = {
   route: pulled.route_key, parent_version: version.version_id, name: version.name,
-  incumbent: version.incumbent, scorer: version.scorer, judge_model: null, cases: pulled.cases
+  original_model: version.original_model, scorer: version.scorer, judge_model: null, cases: pulled.cases
 };
 
 async function evalReplay(t, responses, status) {
@@ -626,7 +628,7 @@ test("versions encodes pagination, aligns history and preserves raw JSON", async
       version,
       {
         ...version, version_id: previousId, parent_version_id: null, is_current: false, case_count: 1,
-        name: "", incumbent: "", scorer: { builtin: "", params: {} }, judge_model: null, unreadable: true
+        name: "", original_model: "", scorer: { builtin: "", params: {} }, judge_model: null, unreadable: true
       }
     ]
   };
@@ -637,11 +639,11 @@ test("versions encodes pagination, aligns history and preserves raw JSON", async
   const [header, first, second, more] = human.stdout.split("\n");
   assert.equal(header, `support/triage · hosted eval; current ${currentId}`);
   assert.ok(first.includes(currentId));
-  assert.match(first, /\[current\]\s+2 cases\s+field_match@1\s+judge none\s+incumbent openai\/gpt-5\.4-mini\s+2026-12-18 00:00Z\s+via cli/);
+  assert.match(first, /\[current\]\s+2 cases\s+field_match@1\s+judge none\s+original model openai\/gpt-5\.4-mini\s+2026-12-17 19:00 EST\s+via cli/);
   assert.ok(second.includes(previousId));
-  assert.match(second, /1 case\s+unreadable\s+judge -\s+incumbent -/);
+  assert.match(second, /1 case\s+unreadable\s+judge -\s+original model -/);
   assert.equal(second.indexOf("via"), first.indexOf("via"));
-  assert.equal(more, "More: benchrouter evals versions support/triage --limit 2 --cursor 'next page&more'");
+  assert.equal(more, "More: npx --yes benchrouter@latest evals versions support/triage --limit 2 --cursor 'next page&more'");
   assert.deepEqual(JSON.parse((await run(...args, "--json")).stdout), page);
 });
 
@@ -710,7 +712,7 @@ test("pull, edit, draft and approve use the pulled ID and only writable fields",
     }
   });
   const result = await run("pull", pulled.route_key, "--out", file);
-  assert.equal(result.stdout, `Wrote 2 cases (${currentId}) to ${file}. Edit it and run: benchrouter evals draft --from '${file}'\n`);
+  assert.equal(result.stdout, `Wrote 2 cases (${currentId}) to ${file}. Edit it and run: npx --yes benchrouter@latest evals draft --from '${file}'\n`);
   const text = await readFile(file, "utf8");
   assert.equal(text, JSON.stringify(editable, null, 2) + "\n");
   const draft = JSON.parse(text);
@@ -740,11 +742,11 @@ test("draft overrides replace cases and scorer, support judge alias and switch g
   await writeFile(file, JSON.stringify({ ...editable, cases_jsonl: "ignored", request_id: "old" }));
   const result = await draft("--name", "New", "--cases", casesPath, "--scorer", scorerPath,
     "--judge-model", "vendor/new", "--parent-version", previousId, "--route", "other/route",
-    "--incumbent", "vendor/base", "--request-id", "new");
+    "--original-model", "vendor/base", "--request-id", "new");
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(requests[0].body, {
     name: "New", cases_jsonl: cases, scorer, judge_model: "vendor/new", parent_version: previousId,
-    route: "other/route", incumbent: "vendor/base", request_id: "new"
+    route: "other/route", original_model: "vendor/base", request_id: "new"
   });
   const base = { name: "New", scorer, cases_jsonl: cases, request_id: "r" };
   await writeFile(file, JSON.stringify({ ...base, judge: "vendor/judge", group: { name: "Support" } }));
@@ -777,7 +779,7 @@ test("pull rejects incomplete versions before writing a file or printing a draft
   const sentinel = "existing local edits\n";
   await writeFile(file, sentinel);
   for (const body of [null, {}, ...[
-    { cases: null }, { route_key: " " }, { version_id: "" }, { name: null }, { incumbent: 1 },
+    { cases: null }, { route_key: " " }, { version_id: "" }, { name: null }, { original_model: 1 },
     { scorer: [] }, { scorer: { builtin: 1, params: {} } }, { scorer: { builtin: "x", params: [] } },
     { judge_model: undefined }, { judge_model: false }, { is_current: "false" },
     { case_count: 2, cases: [null] }, { case_count: 1, cases: [null] },
@@ -809,7 +811,7 @@ test("versions rejects invalid envelopes and rows before rendering", async (t) =
     { ...version, created_via: undefined }, { ...version, created_via: "" },
     { ...version, created_at: null }, { ...version, unreadable: false },
     { ...version, scorer: null }, { ...version, scorer: { builtin: 1 } },
-    { ...version, incumbent: null }, { ...version, judge_model: false }
+    { ...version, original_model: null }, { ...version, judge_model: false }
   ];
   for (const body of [
     {}, { ...page, route_key: null }, { ...page, source: 0 }, { ...page, versions: {} },
@@ -836,7 +838,7 @@ test("historical pull records its ID and directs the next draft to use the curre
   });
   const result = await run("pull", pulled.route_key, "--version", previousId, "--out", file);
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, `Wrote 2 cases (${previousId}, historical) to ${file}. Edit it and run: benchrouter evals draft --from '${file}' --parent-version <current-version-id>\n`);
+  assert.equal(result.stdout, `Wrote 2 cases (${previousId}, historical) to ${file}. Edit it and run: npx --yes benchrouter@latest evals draft --from '${file}' --parent-version <current-version-id>\n`);
   assert.equal(JSON.parse(await readFile(file)).parent_version, previousId);
   const draft = await run("draft", "--from", file, "--parent-version", currentId);
   assert.equal(draft.status, 0, draft.stderr);

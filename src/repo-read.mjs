@@ -144,7 +144,7 @@ function printStatus(body, json) {
 function printFrontier(body, json) {
   if (json) return printJson(body);
   process.stdout.write(`${body.route_key}\n`);
-  process.stdout.write(`Original model: ${body.incumbent?.model ?? body.original_model ?? "unknown"}\n`);
+  process.stdout.write(`Original model: ${body.original_model ?? "unknown"}\n`);
   process.stdout.write(`Best: ${body.best_pick ?? body.best_model ?? "not selected"}\n`);
   if (body.serving_model) process.stdout.write(`Serving: ${body.serving_model}\n`);
   if (typeof body.wired === "boolean") {
@@ -194,7 +194,7 @@ function printFailures(body, json) {
 
 /**
  * Render server model-explanation. Preserve published human spellings
- * (incumbent / best / eligible / not on eligible frontier) while surfacing
+ * (original / best / eligible / not on eligible frontier) while surfacing
  * enriched state/evidence fields.
  */
 function printExplanation(body, json) {
@@ -227,7 +227,7 @@ function printExplanation(body, json) {
 export function explanationDetail(body) {
   switch (body.state) {
     case "original":
-      return "This is the route incumbent.";
+      return "This is the route's original model.";
     case "best":
       return "This is the current best pick on the Personal Pareto Frontier.";
     case "baseline":

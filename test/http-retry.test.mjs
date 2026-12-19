@@ -17,7 +17,7 @@ const repoStatus = JSON.parse(await readFile(path.join(testDir, "fixtures/repo-r
 const catalog = JSON.parse(await readFile(path.join(testDir, "fixtures/search-status/catalog-owed.json"), "utf8"));
 const token = ["--account-token", "br_ctrl_recorded_fixture"];
 const unavailable = { error: { message: "BenchRouter could not serve this request. Retry shortly.", code: "temporarily_unavailable" } };
-const feedbackHint = "If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n";
+const feedbackHint = "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n";
 
 test("a read that gets 503 with a short Retry-After is sent once more, then succeeds", { timeout: 4900 }, async (t) => {
   const replay = await startServer(t, [

@@ -55,18 +55,18 @@ test("account show prints the owner's account page with the role, and a paused r
     "Account: Demo (acct_demo)",
     "Role: owner",
     "Balance: $7.46 (available $7.46)",
-    "Free credit: $5.00, granted 2026-06-19 19:22Z",
+    "Free credit: $5.00, granted 2026-06-19 15:22 EDT",
     "Spend: $12.50 ($10.00 production, $2.50 evaluation); $4.25 in the last 30 days",
     "Savings: $3.10; $1.20 in the last 30 days",
     "Auto-reload: paused; adds $25.00 (charge $26.38 on visa ending 4242) when the balance falls below $10.00; last error: Your card was declined. (2 failed)",
     "API keys:",
-    "  br_live_AbCdEfGh…  Production  demo/app  last used 2026-10-28 16:22Z",
+    "  br_live_AbCdEfGh…  Production  demo/app  last used 2026-10-28 12:22 EDT",
     "GitHub installations: demo (2 repos)",
-    "Visible products: demo/app",
+    "Visible groups: demo/app",
     ""
   ].join("\n"));
   const json = await runCli(["account", "show", "--api-url", replay.url, ...token, "--json"]);
-  assert.deepEqual(JSON.parse(json.stdout), { ok: true, account_id: "acct_demo", role: "owner", visible_products: [product], ...ownerPage });
+  assert.deepEqual(JSON.parse(json.stdout), { ok: true, account_id: "acct_demo", role: "owner", visible_groups: [product], ...ownerPage });
   assert.ok(replay.requests.every((request) => request.authorization === "Bearer br_ctrl_recorded_fixture"));
 });
 
@@ -74,7 +74,24 @@ test("account show gives a member the name, role and products, and no empty spen
   const replay = await startServer(t, { "/v1/account/control/me": self("member"), "/v1/dashboard/account": memberPage });
   const human = await runCli(["account", "show", "--api-url", replay.url, ...token]);
   assert.equal(human.status, 0, human.stderr);
-  assert.equal(human.stdout, "Account: Demo (acct_demo)\nRole: member\nVisible products: demo/app\n");
+  assert.equal(human.stdout, "Account: Demo (acct_demo)\nRole: member\nVisible groups: demo/app\n");
+});
+
+// BILL-001: onboarding run 2 (2026-12-19) read "Spend: $0.01 ($0.00 production, $0.01 evaluation)" and
+// "Savings: $0.00" after three billed calls. An amount under one cent keeps its first nonzero digit.
+test("account show keeps sub-cent spend and savings visible", async (t) => {
+  const page = {
+    ...ownerPage,
+    spend: { total_usd: 0.013751, production_usd: 0.000314, evaluation_usd: 0.013437, last_30d_usd: 0.013751 },
+    savings: { total_usd: 0.000026, last_30d_usd: 0, sparkline: [] },
+    auto_reload: null, api_keys: [], installations: []
+  };
+  const replay = await startServer(t, { "/v1/account/control/me": self("owner"), "/v1/dashboard/account": page });
+  const human = await runCli(["account", "show", "--api-url", replay.url, ...token]);
+  assert.equal(human.status, 0, human.stderr);
+  const lines = human.stdout.split("\n");
+  assert.ok(lines.includes("Spend: $0.01 ($0.0003 production, $0.01 evaluation); $0.01 in the last 30 days"), human.stdout);
+  assert.ok(lines.includes("Savings: $0.00003; $0.00 in the last 30 days"), human.stdout);
 });
 
 async function startServer(t, responses) {

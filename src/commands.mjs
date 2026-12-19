@@ -121,7 +121,7 @@ function routeContextBusyNextStep(body) {
   const setId = typeof detail.open_result_set_id === "string" && detail.open_result_set_id ? ` (${detail.open_result_set_id})` : "";
   const closeAt = typeof detail.expected_close_at === "string" ? detail.expected_close_at : null;
   const closeMs = closeAt === null ? Number.NaN : Date.parse(closeAt);
-  const when = Number.isFinite(closeMs) ? `; it is expected to finish around ${new Date(closeMs).toISOString()}` : "";
+  const when = Number.isFinite(closeMs) ? `; it is expected to finish around ${render.localMinute(closeAt)}` : "";
   return `An eval is already running${pr}${setId}${when}. Rerun this command after that.`;
 }
 
@@ -129,7 +129,7 @@ async function runAccount(ctx) {
   const sub = subcommand(ctx);
   if (!sub) return ctx.usage(1, "account", "Missing subcommand. Try: account show | account token save");
   if (sub === "show") {
-    // MCP-001 / BILL-001: the website's account page, with the credential's role and products from the control read.
+    // MCP-001 / BILL-001: the website's account page, with the credential's role and visible groups from the control read.
     const [self, page] = await Promise.all([
       accountRequest(ctx, customerPaths.accountSelf()),
       accountRequest(ctx, customerPaths.dashboardAccount())
@@ -138,7 +138,7 @@ async function runAccount(ctx) {
       ok: true,
       account_id: self.account?.id ?? null,
       role: self.membership_role ?? null,
-      visible_products: self.visible_products ?? [],
+      visible_groups: self.visible_products ?? [],
       ...page
     };
     return emit(ctx, payload, () => render.renderAccountShow(payload));
@@ -223,16 +223,16 @@ async function runKeys(ctx) {
   const sub = subcommand(ctx);
   if (!sub) return ctx.usage(1, "keys", "Missing subcommand. Try: keys list | create | revoke");
   if (sub === "list") {
-    const productId = ctx.stringArg("product-id");
+    const groupId = ctx.stringArg("group-id");
     const summary = await accountRequest(ctx, customerPaths.dashboardSummary("keys list"));
     const keys = (Array.isArray(summary.api_keys) ? summary.api_keys : [])
-      .filter((key) => !productId || key?.product_id === productId);
+      .filter((key) => !groupId || key?.product_id === groupId);
     return emit(ctx, { ok: true, api_keys: keys }, () => render.renderApiKeysList(keys));
   }
   if (sub === "create") {
     const name = ctx.stringArg("name", "CLI key");
-    const productId = ctx.stringArg("product-id");
-    if (!productId) return ctx.usage(1, "keys create", "Missing --product-id.");
+    const productId = ctx.stringArg("group-id");
+    if (!productId) return ctx.usage(1, "keys create", "Missing --group-id. Find it with: " + render.cliCommand("groups list"));
     const toStdout = Boolean(ctx.args.stdout);
     if (toStdout && process.stdout.isTTY) return ctx.fail("--stdout requires a pipe or redirection.", "stdout_is_tty");
     if (toStdout && (ctx.args.json || !ctx.args.yes)) {
@@ -241,7 +241,7 @@ async function runKeys(ctx) {
     const apiKeyEnv = validateApiKeyEnv(optionValue(ctx, "api-key-env", "keys create"));
     await requireMutationConfirmation(
       ctx,
-      render.mutationSummary("Create API key", `name=${JSON.stringify(name)} product_id=${productId}`)
+      render.mutationSummary("Create API key", `name=${JSON.stringify(name)} group_id=${productId}`)
     );
     const mint = async (saveKey) => {
       const body = await accountRequest(ctx, customerPaths.apiKeyCreate({ name, productId }));
@@ -250,7 +250,7 @@ async function runKeys(ctx) {
       const prefix = runtimeKeyPrefix(key, statedPrefix);
       try { await saveKey(key); }
       catch (error) { throw new Error(`${error.message} Check the new key ${id ?? prefix} on the Keys page before retrying.`); }
-      return { ok: true, api_key: { id, name, prefix, product_id: productId }, runtime_key_file: RUNTIME_KEY_PATH };
+      return { ok: true, api_key: { id, name, prefix, group_id: productId }, runtime_key_file: RUNTIME_KEY_PATH };
     };
     if (toStdout) {
       await mint((key) => new Promise((resolve, reject) => {
@@ -574,7 +574,7 @@ async function runRoutes(ctx) {
       ctx.fail(`Several archived routes use ${routeRef}: ${byKey.map((route) => `${route.id} (archived ${route.archived_at ?? "unknown"})`).join(", ")}. Pass one id.`, "route_ambiguous");
     }
     const target = byId ?? byKey[0];
-    if (!target) ctx.fail(`No archived route ${routeRef}. \`benchrouter routes list\` shows archived routes.`, "route_not_found");
+    if (!target) ctx.fail(`No archived route ${routeRef}. \`${render.cliCommand("routes list")}\` shows archived routes.`, "route_not_found");
     const body = await accountRequest(ctx, customerPaths.routeUnarchive(target.id));
     return emit(ctx, body, () => render.renderUnarchive(body));
   }
@@ -757,7 +757,7 @@ async function runEvals(ctx) {
     }
     const body = await readEvalVersionResponse(ctx, customerPaths.evalsVersions(route, { limit, cursor }), isVersionPage);
     const next = body.has_more && body.next_cursor
-      ? `benchrouter evals versions ${shellQuote(route)}${limit ? ` --limit ${limit}` : ""} --cursor ${shellQuote(body.next_cursor)}`
+      ? `${render.CLI} evals versions ${shellQuote(route)}${limit ? ` --limit ${limit}` : ""} --cursor ${shellQuote(body.next_cursor)}`
       : null;
     return emit(ctx, body, () => render.renderEvalsVersions(body, next));
   }
@@ -769,7 +769,7 @@ async function runEvals(ctx) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 400 && error.code === "group_required") {
         ctx.fail(
-          `${error.message}\nUse --group <name> for a new group or --group-id <id> for an existing group. Find the ID with benchrouter groups list.`,
+          `${error.message}\nUse --group <name> for a new group or --group-id <id> for an existing group. Find the ID with ${render.cliCommand("groups list")}.`,
           error.code
         );
       }
@@ -839,7 +839,7 @@ function isVersionRow(row) {
     && (row.unreadable === true || (
       row.unreadable === undefined
       && isJsonObject(row.scorer) && typeof row.scorer.builtin === "string"
-      && typeof row.incumbent === "string"
+      && typeof row.original_model === "string"
       && (row.judge_model === null || typeof row.judge_model === "string")
     ));
 }
@@ -847,7 +847,7 @@ function isVersionRow(row) {
 function isDraftableVersion(body) {
   return typeof body.route_key === "string" && body.route_key.trim() !== ""
     && typeof body.version_id === "string" && body.version_id.trim() !== ""
-    && typeof body.name === "string" && typeof body.incumbent === "string"
+    && typeof body.name === "string" && typeof body.original_model === "string"
     && isJsonObject(body.scorer) && typeof body.scorer.builtin === "string" && isJsonObject(body.scorer.params)
     && (body.judge_model === null || typeof body.judge_model === "string")
     && typeof body.is_current === "boolean"
@@ -866,7 +866,7 @@ async function pullEval(ctx, route) {
     route: body.route_key,
     parent_version: body.version_id,
     name: body.name,
-    incumbent: body.incumbent,
+    original_model: body.original_model,
     scorer: body.scorer,
     judge_model: body.judge_model ?? null,
     cases: body.cases
@@ -883,7 +883,7 @@ async function pullEval(ctx, route) {
   return emit(ctx, {
     ok: true, out, route_key: body.route_key, version_id: body.version_id, case_count: count, is_current: body.is_current
   }, () => render.printLines([
-    `Wrote ${count} ${count === 1 ? "case" : "cases"} (${body.version_id}${historical ? ", historical" : ""}) to ${out}. Edit it and run: benchrouter evals draft --from ${shellQuote(out)}${parentFlag}`
+    `Wrote ${count} ${count === 1 ? "case" : "cases"} (${body.version_id}${historical ? ", historical" : ""}) to ${out}. Edit it and run: ${render.cliCommand(`evals draft --from ${shellQuote(out)}${parentFlag}`)}`
   ]));
 }
 
@@ -944,7 +944,7 @@ async function evalDraftBody(ctx) {
   const body = {
     name, scorer,
     judge_model: judgeModel ?? file.judge_model ?? file.judge ?? null,
-    incumbent: option("incumbent") ?? file.incumbent,
+    original_model: option("original-model") ?? file.original_model,
     parent_version: option("parent-version") ?? file.parent_version ?? file.version_id,
     request_id: option("request-id") ?? file.request_id,
     route,
@@ -1121,7 +1121,7 @@ async function runBaseline(ctx) {
   await requireMutationConfirmation(
     ctx,
     render.mutationSummary(
-      "Set route comparison baseline (a model or setting with no result yet is measured first and may spend eval credits)",
+      "Set the route's baseline (a model or setting with no result in this result set gets one new run)",
       `route_key=${routeKey} result_set_id=${resultSetId} model=${model}${reasoningProfile ? ` reasoning_profile=${reasoningProfile}` : ""}`
     )
   );
