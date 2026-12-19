@@ -476,8 +476,8 @@ ${ACCOUNT_FLAGS}`,
   groups: `Usage:
   benchrouter groups list [--json]
 
-Lists the groups you can access. Use a group ID from a group with no linked
-GitHub repository as --group-id when drafting a new route.
+Lists the groups you can access. A group holds GitHub routes and fast routes and
+has one API key. Pass its ID as --group-id when drafting a new route.
 
 Options:
 ${ACCOUNT_FLAGS}`,
@@ -570,7 +570,7 @@ Options:
 
 Creates a pinned route: it serves one catalog model and has no eval. --group puts
 it in a new group (creating one needs the account owner); --group-id puts
-it in an existing group with no repository. Pass exactly one of --group or --group-id.
+it in an existing group (use the group named after your repository). Pass exactly one of --group or --group-id.
 --group-slug requires --group. Slugs default to the names. A route key that exists
 already is refused (route_key_taken). It spends nothing.
 
@@ -762,7 +762,8 @@ ${ACCOUNT_FLAGS}`,
 
 Drafts a hosted eval and prints its approval card and cost estimate.
 For a new route, use --group <name> to create a group (up to 80 characters),
-or --group-id <id> to use a group with no linked repository (see groups list).
+or --group-id <id> to use an existing group (see groups list). For a repository,
+use the group named after it.
 
 To change the eval of an existing route:
   benchrouter evals pull <route-key> --out eval.json
