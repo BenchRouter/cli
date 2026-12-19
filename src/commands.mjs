@@ -517,7 +517,7 @@ async function runRoutes(ctx) {
     return emit(ctx, payload, () => render.renderStartupFailures(payload));
   }
   if (sub === "create") {
-    // SERVE-001: a pinned route (no eval) in a new group or an existing one with no repository.
+    // SERVE-001: a pinned route (no eval) in a new group or an existing one.
     const name = optionValue(ctx, "name", "routes create");
     const model = optionValue(ctx, "model", "routes create");
     const groupName = optionValue(ctx, "group", "routes create");
@@ -769,7 +769,7 @@ async function runEvals(ctx) {
     } catch (error) {
       if (error instanceof ApiError && error.status === 400 && error.code === "group_required") {
         ctx.fail(
-          `${error.message}\nUse --group <name> for a new group or --group-id <id> for a group with no linked repository. Find the ID with benchrouter groups list.`,
+          `${error.message}\nUse --group <name> for a new group or --group-id <id> for an existing group. Find the ID with benchrouter groups list.`,
           error.code
         );
       }

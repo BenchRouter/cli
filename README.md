@@ -483,8 +483,10 @@ app's stored key with the prefix shown by `keys list`. In JSON, use each
 Their result set IDs can differ.
 
 For a new hosted eval route, use `evals draft --group <name>` to create a group
-or `--group-id <id>` to use a group with no linked repository. Find its ID with
-`benchrouter groups list`.
+or `--group-id <id>` to use an existing group. Use the group named after your
+repository: pass `--group-id <id>` when `groups list` shows it, and `--group <repo name>`
+when it does not. A group holds GitHub routes and fast routes and has one API key. Find its
+ID with `benchrouter groups list`.
 
 To update an existing hosted eval, list its approved versions and pull the current one.
 
@@ -563,7 +565,7 @@ when BenchRouter knows it, the time it expects that eval to finish. Billing top-
 does not open a browser. `billing show` reads billing fields from
 `GET /v1/dashboard/summary`.
 
-Create a pinned route in a new group or an existing group with no repository:
+Create a pinned route in a new group or an existing group:
 
 ```bash
 benchrouter routes create --name Triage --model anthropic/claude-haiku-4.5 --group Support --group-slug support --route-slug triage --yes
