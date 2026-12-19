@@ -97,10 +97,13 @@ function normalizeRoute(route, index) {
   const prefix = `${ROUTE_MANIFEST_RELATIVE_PATH}.routes[${index}]`;
   const value = objectValue(route, prefix);
   const callSite = objectValue(value.call_site, `${prefix}.call_site`);
-  const seed = objectValue(value.seed, `${prefix}.seed`);
-  if (seed.incumbent_model !== undefined) {
-    throw new Error(`${prefix}.seed.incumbent_model was renamed to seed.baseline_model`);
+  // ROUTE-005: the baseline lives in `baseline:`. The old `seed:` block fails with the fix.
+  if (value.seed !== undefined) {
+    const old = value.seed && typeof value.seed === "object" ? value.seed.baseline_model ?? value.seed.incumbent_model : undefined;
+    const model = typeof old === "string" && old.trim() !== "" ? old.trim() : "<model-id>";
+    throw new Error(`${prefix}.seed.baseline_model moved to baseline.model. Replace "seed: {baseline_model: ${model}}" with "baseline: {model: ${model}}".`);
   }
+  const baseline = objectValue(value.baseline, `${prefix}.baseline`);
   const evalPack = objectValue(value.eval_pack, `${prefix}.eval_pack`);
   const metadata = value.metadata && typeof value.metadata === "object" && !Array.isArray(value.metadata)
     ? value.metadata
@@ -133,7 +136,8 @@ function normalizeRoute(route, index) {
     callSiteApiFamily: optionalString(callSite.api_family),
     providerId: optionalString(callSite.provider_id),
     providerRef: optionalString(callSite.provider_ref),
-    baselineModel: requiredString(seed.baseline_model, `${prefix}.seed.baseline_model`),
+    baselineModel: requiredString(baseline.model, `${prefix}.baseline.model`),
+    baselineReasoning: optionalReasoningProfile(baseline.reasoning, `${prefix}.baseline.reasoning`),
     evalArchetype: optionalString(metadata.eval_archetype),
     evalMode,
     configPath: optionalString(evalPack.config_path),
@@ -185,6 +189,26 @@ function requiredString(value, label) {
     throw new ManifestFieldError(label, "is required.");
   }
   return value.trim();
+}
+
+/**
+ * ROUTE-005: `baseline.reasoning` is a setting written as key@revision, the form `baseline set
+ * --reasoning-profile` takes (for example effort:low@2). Omitted means the model as sent.
+ */
+function optionalReasoningProfile(value, label) {
+  if (value === undefined || value === null) return null;
+  const text = typeof value === "string" ? value.trim() : "";
+  const at = text.lastIndexOf("@");
+  const key = at > 0 ? text.slice(0, at) : "";
+  const revision = at > 0 ? text.slice(at + 1) : "";
+  const keyOk = key !== "" && [...key].every((char) => char !== "@" && char.trim() !== "");
+  // The same rule as `baseline set --reasoning-profile`: a plain non-negative integer, no leading zero.
+  const revisionOk = revision !== "" && [...revision].every((char) => char >= "0" && char <= "9")
+    && Number.isSafeInteger(Number(revision)) && String(Number(revision)) === revision;
+  if (!keyOk || !revisionOk) {
+    throw new ManifestFieldError(label, "must be a setting written as key@revision, for example effort:low@2. Omit it for the model as sent.");
+  }
+  return text;
 }
 
 function optionalString(value) {

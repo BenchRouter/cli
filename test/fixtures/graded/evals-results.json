@@ -6,7 +6,7 @@
   "version": "sha-1",
   "current_version": "sha-1",
   "serving_model": "deepseek/deepseek-v4.1-flash",
-  "incumbent": "openai/gpt-6-luna",
+  "original_model": "openai/gpt-6-luna",
   "best_available": "deepseek/deepseek-v4.1-flash",
   "chain": [
     "deepseek/deepseek-v4.1-flash",

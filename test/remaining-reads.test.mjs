@@ -43,7 +43,7 @@ test("routes activity and routes startup-failures print the route page's activit
     "Production search: Done: 5 of 4 eligible (result set: erset_2b2861d6bf7d48ada4480e199eaad99e)",
     "Displayed tranche 1: up_to_date (catalog_change); coverage unavailable",
     "Tranche models: 12 total; 12 done (0 measured, 0 reused), 12 failed, 0 running, 0 queued, 0 pending, 0 skipped",
-    "Activity result set: erset_80b9d83a7a954eb59aa4053a704ca17c; requested 2026-11-27 07:04Z, started 2026-11-27 07:04Z, completed -",
+    "Activity result set: erset_80b9d83a7a954eb59aa4053a704ca17c; requested 2026-11-27 02:04 EST, started 2026-11-27 02:04 EST, completed -",
     "GitHub run: [redacted]",
     "Evaluation failed (All 12 model runs failed.): BenchRouter could not answer 10 of 10 calls (plan_unavailable). The model remains unmeasured for this search.",
     ""
@@ -62,7 +62,7 @@ test("routes activity and routes startup-failures print the route page's activit
 
   const startups = await runCli(["routes", "startup-failures", "demo/app", "--api-url", replay.url, ...token]);
   assert.equal(startups.status, 0, startups.stderr);
-  const blocked = "production (work): blocked 2026-10-28 10:00Z; automatic retry 2026-10-28 11:00Z; benchrouter blocks unblock --route demo/app clears it";
+  const blocked = "production (work): blocked 2026-10-28 06:00 EDT; automatic retry 2026-10-28 07:00 EDT; npx --yes benchrouter@latest blocks unblock --route demo/app clears it";
   assert.equal(startups.stdout, [
     blocked,
     "  GitHub did not start the BenchRouter worker job.",
@@ -100,19 +100,19 @@ test("billing activity pages with the server's cursor, and billing statement pri
   assert.equal(first.status, 0, first.stderr);
   const lines = first.stdout.trim().split("\n");
   assert.deepEqual(lines.slice(0, 3), [
-    "Billing activity 2026-10-01 00:00Z to 2026-10-28 00:00Z:",
-    "  2026-10-27 20:42Z  credit        +$25.00  Stripe auto reload",
-    "  2026-10-20 00:00Z  eval         -$0.0035  Eval model call  demo/app"
+    "Billing activity 2026-09-30 20:00 EDT to 2026-10-27 20:00 EDT:",
+    "  2026-10-27 16:42 EDT  credit        +$25.00  Stripe auto reload",
+    "  2026-10-19 20:00 EDT  eval         -$0.0035  Eval model call  demo/app"
   ]);
   // The printed next-page command reads the next page.
-  const next = lines[3].replace(/^More: benchrouter /, "");
+  const next = lines[3].replace(/^More: npx --yes benchrouter@latest /, "");
   assert.equal(next, `billing activity --cursor '${cursor}' --from ${page.from} --to ${page.to}`);
   const second = await runCli(["billing", "activity", "--cursor", cursor, ...args]);
-  assert.equal(second.stdout, "Billing activity 2026-10-01 00:00Z to 2026-10-28 00:00Z:\n  none\n");
+  assert.equal(second.stdout, "Billing activity 2026-09-30 20:00 EDT to 2026-10-27 20:00 EDT:\n  none\n");
 
   const summary = await runCli(["billing", "statement", ...args]);
   assert.equal(summary.stdout, [
-    "Statement 2026-10-01 00:00Z to 2026-10-28 00:00Z",
+    "Statement 2026-09-30 20:00 EDT to 2026-10-27 20:00 EDT",
     "Opening balance $15.91; credits $275.00; debits $264.82; closing balance $26.09",
     "Balance now: $26.09",
     "Spend by route:",
@@ -128,7 +128,7 @@ test("public status and public frontier read without a credential", async (t) =>
   const statusOut = await runCli(["public", "status", "--api-url", replay.url], env);
   assert.equal(statusOut.status, 0, statusOut.stderr);
   assert.equal(statusOut.stdout, [
-    "operational: All systems operational (updated 2026-10-28 20:46Z)",
+    "operational: All systems operational (updated 2026-10-28 16:46 EDT)",
     "  BenchRouter API   operational  uptime 99.99%",
     "  Chat Completions  operational  uptime 100.00%",
     "  Messages          operational  uptime 99.98%",
@@ -138,7 +138,7 @@ test("public status and public frontier read without a credential", async (t) =>
   ].join("\n"));
   const frontierOut = await runCli(["public", "frontier", "--api-url", replay.url], env);
   assert.equal(frontierOut.stdout, [
-    "Public frontier, generated 2026-10-28 00:17Z: 3 Pareto models, 2 near the frontier.",
+    "Public frontier, generated 2026-10-27 20:17 EDT: 3 Pareto models, 2 near the frontier.",
     "  anthropic/claude-haiku-5.5  value         score 43.4  cost $0.20",
     "  anthropic/claude-opus-5     quality       score 50.8  cost $10.00",
     "  anthropic/claude-opus-5.5   balanced      score 57.6  cost $8.00",

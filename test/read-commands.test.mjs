@@ -122,7 +122,7 @@ test("explain targets the model-explanation endpoint and preserves published spe
   );
   assert.equal(
     explanationDetail({ state: "original" }),
-    "This is the route incumbent."
+    "This is the route's original model."
   );
   assert.equal(
     explanationDetail({ state: "best" }),
@@ -147,7 +147,7 @@ test("repo reads give actionable errors for missing and invalid access", async (
   assert.equal(
     missing.stderr,
     "Not signed in. Run `npx --yes benchrouter@latest setup`, then rerun this command. (A repository setup key also works: --setup-key or BENCHROUTER_SETUP_KEY.)\n" +
-      "If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n"
+      "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(replay.requests.length, 0);
 
@@ -156,7 +156,7 @@ test("repo reads give actionable errors for missing and invalid access", async (
   assert.equal(
     invalid.stderr,
     "BenchRouter repo access expired or is invalid. Open https://benchrouter.com/cli to create a new repo token.\n" +
-      "If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n"
+      "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(replay.requests.length, 1);
 

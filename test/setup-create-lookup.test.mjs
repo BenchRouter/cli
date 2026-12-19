@@ -120,7 +120,7 @@ test("init prints the public installer and waits before requesting a packet", { 
   const empty = { ...JSON.parse(recordedRepos), repos: [], installations: [] };
   const api = await server(t, { repos: JSON.stringify(empty), refreshed: recordedRepos });
   const result = await runCli(t, ["init", "--repo", "example/exampleapp", "--route", "app/chat", "--name", "Chat",
-    "--incumbent-model", "openai/gpt-4o-mini", "--dry-run",
+    "--original-model", "openai/gpt-4o-mini", "--dry-run",
     "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"]);
   assert.equal(result.status, 1);
   const firstLine = result.stderr.split("\n")[0];
@@ -157,7 +157,7 @@ test("init uses the setup create key for that repository with a login present an
   assert.equal(JSON.parse(await readFile(stored, "utf8")).token, setupCode);
   if (process.platform !== "win32") assert.equal((await stat(stored)).mode & 0o777, 0o600);
 
-  const init = ["init", "--route", "app/chat", "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini", "--dry-run", "--api-url", api.url];
+  const init = ["init", "--route", "app/chat", "--name", "Chat", "--original-model", "openai/gpt-4o-mini", "--dry-run", "--api-url", api.url];
   const automatic = await runCli(t, [...init, "--repo", repo], config);
   assertNoKey(automatic);
   assert.ok(automatic.stderr.includes("provider_identity_review_required"));

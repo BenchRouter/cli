@@ -224,7 +224,7 @@ export async function runLogin(ctx) {
       if (status === "approved") break;
       if (status === "denied") throw new Error("CLI authorization was denied.");
       if (status === "cancelled") throw new Error("CLI authorization was cancelled.");
-      if (status === "expired") throw new Error("CLI authorization expired. Run benchrouter login again.");
+      if (status === "expired") throw new Error("CLI authorization expired. Run npx --yes benchrouter@latest login again.");
       if (status !== "pending") throw new Error("BenchRouter returned an invalid login status.");
       const suggested = Number(statusBody.poll_after_ms);
       pollMs = Number.isFinite(suggested)
@@ -234,7 +234,7 @@ export async function runLogin(ctx) {
     }
     if (Date.now() >= deadline) {
       await cancelBestEffort(apiUrl, transactionId, nonce);
-      throw new Error("CLI authorization timed out. Run benchrouter login again.");
+      throw new Error("CLI authorization timed out. Run npx --yes benchrouter@latest login again.");
     }
 
     const exchange = await exchangeAuthorization(apiUrl, authorization, abortController.signal);

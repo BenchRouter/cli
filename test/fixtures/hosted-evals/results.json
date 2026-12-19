@@ -5,7 +5,7 @@
   "version": "6ebfa4f47deae9c97cc02efb947875ee33875d50",
   "current_version": "6ebfa4f47deae9c97cc02efb947875ee33875d50",
   "serving_model": "deepseek/deepseek-v4-flash",
-  "incumbent": "anthropic/claude-haiku-4.5",
+  "original_model": "anthropic/claude-haiku-4.5",
   "best_available": "sao10k/l3-lunaris-8b",
   "chain": [
     "sao10k/l3-lunaris-8b",

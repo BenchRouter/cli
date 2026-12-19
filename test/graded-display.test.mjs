@@ -87,7 +87,9 @@ test("evals status shows graded scores as the mean, the view's metric included f
     "deepseek/deepseek-v4.1-flash  71% mean score (scorer pass check 0%)",
     "meta/muse-ember               67% mean score (scorer pass check 25%)",
     "amazon/nova-lite-v1           0% mean score (scorer pass check 0%)",
-    "anthropic/claude-haiku-5.5    55% mean score (scorer pass check 25%)"
+    "anthropic/claude-haiku-5.5    55% mean score (scorer pass check 25%)",
+    // EVAL-004: one line names the number to report.
+    "Quality is the mean score (0-100%); report it as the quality. Scorer pass check is the share of cases the scorer marked pass."
   ]);
 });
 
@@ -98,7 +100,7 @@ test("evals results lead each model with its mean and print a pending pick", asy
   const out = await runCli(["evals", "results", "shop/grouping", "--api-url", replay.url, ...token]);
   assert.equal(out.status, 0, out.stderr);
   const lines = out.stdout.split("\n");
-  assert.equal(lines[lines.indexOf("Serving: deepseek/deepseek-v4.1-flash; your current model openai/gpt-6-luna") + 1], pending.manual.message);
+  assert.equal(lines[lines.indexOf("Serving: deepseek/deepseek-v4.1-flash. Original model: openai/gpt-6-luna.") + 1], pending.manual.message);
   const winner = lines.find((line) => line.startsWith("  deepseek/deepseek-v4.1-flash"));
   assert.equal(winner.split("  $")[0].trim(), "deepseek/deepseek-v4.1-flash  71% mean score, scorer pass check 0/4");
   // EVAL-004: a graded model at 0 scored 0 on every case; the pass check alone does not say "passed no case".

@@ -2,7 +2,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { customerPaths } from "./control-api.mjs";
 import { accountClient, emit, isRepoAccessStale, refreshFailureLine, refreshRepoAccess } from "./control-helpers.mjs";
 import { apiRequest, parseRetryAfterMs, responseError } from "./http.mjs";
-import { renderEvalsStatus } from "./render.mjs";
+import { cliCommand, localMinute, renderEvalsStatus } from "./render.mjs";
 
 const APPEAR_GRACE_MS = 180_000;
 const PERMANENT_REFUSALS = new Set([
@@ -12,6 +12,8 @@ const PERMANENT_REFUSALS = new Set([
 const EXPECTED_OUTCOMES = new Set([
   "wait_timeout", "eval_wait_blocked", "retry_beyond_deadline", "scheduled_batch_pending", "wait_interrupted"
 ]);
+/** Outcomes of a search that is healthy and still working; `evals wait` exits 0 for them. */
+const DEFERRED_OUTCOMES = new Set(["wait_timeout", "scheduled_batch_pending", "retry_beyond_deadline"]);
 const FAILED_STOPS = new Set(["no_case_passed", "no_reference", "surface_broken", "judge_refused"]);
 
 export function parseDurationSeconds(raw, { minSeconds, maxSeconds }) {
@@ -42,9 +44,9 @@ export function findScheduledRecoveryAt(status) {
 
 function recovery(at, { nowMs, deadlineMs }) {
   if (isTimestamp(at) && Date.parse(at) <= deadlineMs) return poll;
-  const when = isTimestamp(at) ? new Date(at).toISOString() : "an unknown time";
+  const when = isTimestamp(at) ? localMinute(at) : "an unknown time";
   return deferred("retry_beyond_deadline",
-    `Automatic retry at ${when} is outside the remaining ${Math.ceil((deadlineMs - nowMs) / 1000)}s wait budget.`,
+    `BenchRouter retries automatically at ${when}, after the remaining ${Math.ceil((deadlineMs - nowMs) / 1000)}s of this wait`,
     isTimestamp(at) ? at : undefined);
 }
 
@@ -72,7 +74,7 @@ export function classifySearchStatus(status, clock) {
         case "executable_pr_not_searched": return at !== null ? recovery(at, clock) : failure(reason);
         case "scheduled_batch": {
           const until = status.waiting.until;
-          return deferred("scheduled_batch_pending", `No decision yet. Waiting for the next scheduled batch${until ? ` at ${until}` : ""}.`,
+          return deferred("scheduled_batch_pending", `the next scheduled batch runs${until ? ` at ${localMinute(until)}` : " later"}`,
             isTimestamp(until) ? until : undefined);
         }
         default: return failure(reason);
@@ -113,7 +115,7 @@ export function buildStatusPayload(body, view, prNumber, token) {
 function lifecycle(state, { routeKey, prNumber }, message) {
   if (typeof message !== "string") message = null;
   if (state === "merged") return blocked("pr_merged",
-    `${message || `PR #${prNumber} was merged.`} Run \`benchrouter evals wait ${routeKey}\` for production.`);
+    `${message || `PR #${prNumber} was merged.`} Run \`${cliCommand(`evals wait ${routeKey}`)}\` for production.`);
   if (state === "closed") return blocked("pr_closed", message || `PR #${prNumber} was closed.`);
 }
 
@@ -244,7 +246,7 @@ export async function pollEvals(options, {
   const progress = writeProgress && progressReporter(writeProgress, elapsed);
   const state = { lastPayload: null, seenView: false, catalog: false, diagnosed: false };
   const finish = (result) => ({ ...result, lastStatus: state.lastPayload });
-  const timeout = deferred("wait_timeout", `Timed out waiting for evals on ${options.routeKey} after ${timeoutMs / 1000}s.`);
+  const timeout = deferred("wait_timeout", `the search on ${options.routeKey} has no decision after ${timeoutMs / 1000}s`);
   function stopped() {
     if (userSignal.aborted) return { exitCode: userSignal.reason === "SIGINT" ? 130 : 143, code: "wait_interrupted", message: "Interrupted while waiting…" };
     if (deadlineSignal.aborted || remaining() <= 0) return timeout;
@@ -359,6 +361,15 @@ export async function runEvalsWait(ctx, { usageName, routeKey, prNumber }) {
   const { lastStatus, exitCode, code, message, retryAt } = result;
   const render = () => renderEvalsStatus(lastStatus, { all });
   if (exitCode === 0) return emit(ctx, lastStatus, render);
+  // A healthy search that has not decided yet is not a failure: exit 0 and say how to keep waiting.
+  if (code !== undefined && DEFERRED_OUTCOMES.has(code)) {
+    const again = cliCommand(`evals wait ${routeKey}${prNumber === null || prNumber === undefined ? "" : ` --pr ${prNumber}`} --timeout 45s`);
+    const wait = { done: false, code, message: redact(message, client.token), retry_at: retryAt ?? null };
+    return emit(ctx, { ...(lastStatus ?? {}), wait }, () => {
+      if (lastStatus) render();
+      process.stdout.write(`Still running: ${wait.message}. Run again: ${again}\n`);
+    });
+  }
   if (code === "wait_interrupted") {
     if (quiet && !json) {
       process.exitCode = exitCode;

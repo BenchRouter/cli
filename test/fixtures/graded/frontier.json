@@ -133,8 +133,7 @@
       ]
     }
   },
-  "incumbent": {
-    "model": "openai/gpt-6-luna",
+  "original_model_catalog": {
     "estimated_cost_per_1k_representative_calls_usd": 0.28,
     "family": "openai"
   },

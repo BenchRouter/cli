@@ -6,7 +6,7 @@
   "version": "evv_f66d4bdf963a4699bcf729437507011c",
   "current_version": "evv_f66d4bdf963a4699bcf729437507011c",
   "serving_model": "openai/gpt-5.4-mini",
-  "incumbent": "openai/gpt-5.4-mini",
+  "original_model": "openai/gpt-5.4-mini",
   "best_available": null,
   "chain": [],
   "hosted_eval": true,

@@ -36,8 +36,8 @@ ${product ? "product:\n  slug: app\n  repo: example/app\n  default_branch: main\
     call_site:
       base_url_env: OPENAI_BASE_URL
       api_family: openai_chat_completions
-    seed:
-      baseline_model: openai/gpt-4o-mini
+    baseline:
+      model: openai/gpt-4o-mini
     eval_pack:
       id: chat_v1
       config_path: ${MANIFEST}
@@ -49,7 +49,7 @@ ${product ? "product:\n  slug: app\n  repo: example/app\n  default_branch: main\
 }
 
 const initArgs = (url, root) => ["init", "--setup-key", "br_setup_fixture", "--route", routeId, "--name", "Chat",
-  "--incumbent-model", "openai/gpt-4o-mini", "--api-url", url, "--output-dir", root, "--dry-run"];
+  "--original-model", "openai/gpt-4o-mini", "--api-url", url, "--output-dir", root, "--dry-run"];
 const packet = (files) => ({ repo_full_name: "example/app", setup_packet: { files } });
 
 test("init names a renamed eval job instead of crashing, and --overwrite-user-edits replaces the workflow", { timeout: 4900 }, async (t) => {
@@ -95,7 +95,7 @@ test("init refuses a recorded route with no base URL env before writing or commi
     const before = await readdir(root, { recursive: true });
     const args = [
       "init", "--setup-key", "br_setup_fixture", "--route", "app/panel-summarize",
-      "--name", "Panel Summarize", "--incumbent-model", "anthropic/claude-haiku-5.5",
+      "--name", "Panel Summarize", "--original-model", "anthropic/claude-haiku-5.5",
       "--api-family", "anthropic_messages", "--code-ref", "src/summarize.ts",
       "--api-url", server.url, "--output-dir", root
     ];

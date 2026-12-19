@@ -129,7 +129,7 @@ export async function runDatabricksCommand(ctx) {
           const agent_started = await runAgent(ws, b.agent_job_id);
           const { grant_needed: registration_grant_needed, ...evalView } = answer.eval;
           result = { ...answer, eval: evalView, registration_grant_needed, ...applied, agent_started,
-            note: 'The agent re-checks the grants on its run. Run benchrouter databricks status for the current result.' };
+            note: 'The agent re-checks the grants on its run. Run npx --yes benchrouter@latest databricks status for the current result.' };
           render = renderDatabricksEval;
         } else {
           const admin = await requireAdmin(ws);

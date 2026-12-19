@@ -233,7 +233,7 @@ for (const json of [false, true]) test(`Databricks diagnostics name the call and
   const result = await runCli(server, json ? ['--json'] : []);
   assert.equal(result.status, 1);
   // Text mode adds the feedback hint as its own last line.
-  const hint = "\nIf BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'";
+  const hint = "\nIf BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'";
   const message = json ? JSON.parse(result.stderr).error.message : result.stderr.trim().split(hint).join('');
   assert.equal(message, `Databricks request failed: GET /api/2.2/jobs/get answered 400 BAD_REQUEST. ${(prefix + '[redacted]' + 'y'.repeat(400)).slice(0, 300)}`);
   assert.ok(!message.includes('?job_id='));
@@ -649,7 +649,7 @@ for (const status of [400, 403]) test(`SP change cases table revoke PERMISSION_D
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).pending_steps[0].owner, 'cases-schema-owner');
   assert.match(result.stderr, /Pending revoke.*manifest_table_revoke/);
-  assert.match(result.stderr, /Owner: cases-schema-owner.*Re-run benchrouter databricks connect/);
+  assert.match(result.stderr, /Owner: cases-schema-owner.*Re-run npx --yes benchrouter@latest databricks connect/);
   noSecrets(result);
   server.assertDone();
 });
@@ -795,7 +795,7 @@ for (const status of [400, 403]) for (const json of [false, true]) test(`manifes
   assert.equal(result.status, 0, result.stderr);
   if (json) assert.deepEqual(JSON.parse(result.stdout).pending_steps, [{ kind: 'revoke', id: item.id, action: change.action,
     object: change.object, target: `${change.eval_folder}#${change.route_key}`, owner: 'scope-owner, scope-admins' }]);
-  assert.match(result.stderr, /Pending revoke.*manifest_secret_acl_delete.*Owner: scope-owner, scope-admins.*Re-run benchrouter databricks connect/);
+  assert.match(result.stderr, /Pending revoke.*manifest_secret_acl_delete.*Owner: scope-owner, scope-admins.*Re-run npx --yes benchrouter@latest databricks connect/);
   assert.ok(server.requests.some((r) => r.path === '/api/2.2/jobs/create'));
   assert.ok(server.requests.some((r) => r.path === '/api/2.2/jobs/run-now'));
   noSecrets(result);
@@ -895,7 +895,7 @@ for (const json of [false, true]) test(`refused provider grant and revoke stay p
   const result = await runCli(server, json ? ['--json'] : []);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr.split('\n').filter((l) => l.startsWith('Warning:')).length, 2);
-  for (const kind of ['grant', 'revoke']) assert.match(result.stderr, new RegExp(`Pending ${kind}.*Owner: service-owner.*Re-run benchrouter databricks connect as that owner or a metastore admin`));
+  for (const kind of ['grant', 'revoke']) assert.match(result.stderr, new RegExp(`Pending ${kind}.*Owner: service-owner.*Re-run npx --yes benchrouter@latest databricks connect as that owner or a metastore admin`));
   if (json) assert.deepEqual(JSON.parse(result.stdout).pending_steps, [
     { kind: 'grant', id: 'refused-grant', action: 'grant', object: 'provider_service', target: grant.full_name, owner: 'service-owner' },
     { kind: 'revoke', id: 'refused-revoke', action: 'revoke', object: 'provider_service', target: revoke.full_name, owner: 'service-owner' }
@@ -1358,7 +1358,7 @@ for (const json of [false, true]) for (const path of [bindingPath, '/api/2.2/job
     const output = json ? JSON.parse(result.stdout) : null;
     if (json) { assert.equal(output.ok, true); assert.equal(output.state, 'verified'); }
     assert.ok((output?.note ?? result.stdout).includes('The workspace is connected.'));
-    assert.ok((output?.note ?? result.stdout).includes('benchrouter databricks status'));
+    assert.ok((output?.note ?? result.stdout).includes('npx --yes benchrouter@latest databricks status'));
     assert.equal(server.requests.filter((r) => r.path === path).length, path === bindingPath ? 7 : 6);
     server.assertDone();
   });

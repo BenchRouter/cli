@@ -12,6 +12,7 @@ import { controlUsageText, internalControlUsageLines, topLevelControlUsageLines 
 import { CliUsageError, runRepoRead } from "./repo-read.mjs";
 import { normalizeRouteManifest, parseYamlDocument, rawCaseRefs, readRouteManifest, ROUTE_MANIFEST_RELATIVE_PATH } from "./route-manifest.mjs";
 import { CLI_VERSION, newerVersionNotice } from "./version.mjs";
+import { localMinute } from "./render.mjs";
 import { unifiedDiff } from "./line-diff.mjs";
 import { customerPaths } from "./control-api.mjs";
 import { applyUpgradePacket, readKitVersion, planUpgradeFiles, preserveCustomerSetup, inspectSignedKit, prepareLocalKitFiles, ensureGitignoreLines, preflightFileApplication, stageFileApplication, withRuntimeKeyFile, writeLocalRuntime, UPGRADE_GENERATED_PATHS, GITIGNORE_PATH, WORKFLOW_PATH, LOCAL_SCRIPTS, LEGACY_LOCAL_SCRIPTS, DEAD_EVAL_SCRIPT } from "./generated-kit.mjs";
@@ -95,7 +96,7 @@ const API_FAMILIES = new Set([
 // --route-id is the old name of --route; init, doctor and upgrade still accept it with a note.
 const READ_COMMAND_FLAGS = ["help", "repo", "setup-key", "account-token", "api-url", "json", "route"];
 const LOCAL_COMMAND_FLAGS = {
-  init: ["help", "json", "repo", "route", "route-id", "name", "incumbent-model", "provider-id", "provider-ref", "eval-pack", "eval-command",
+  init: ["help", "json", "repo", "route", "route-id", "name", "original-model", "provider-id", "provider-ref", "eval-pack", "eval-command",
     "code-ref", "api-key-env", "base-url-env", "api-family", "api-url", "dry-run", "force", "overwrite-user-edits", "output-dir", "setup-key", "account-token", "save-token"],
   doctor: ["help", "json", "repo", "setup-key", "account-token", "api-url", "output-dir", "phase", "route", "route-id", "full", "live-chat-completions", "skip-github-workflow", "check-default-branch"],
   models: ["help", "api-url", "filter", "json"],
@@ -178,12 +179,12 @@ async function init() {
 
   const apiUrl = defaultApiUrl(stringArg("api-url"));
   const repoFullName = stringArg("repo") ?? detectGitHubRepo();
-  // --route / --name / --incumbent-model may be repeated to scaffold multiple
+  // --route / --name / --original-model may be repeated to scaffold multiple
   // routes in one init. They are paired positionally: the Nth --route goes
-  // with the Nth --name and Nth --incumbent-model. The first triple is primary.
+  // with the Nth --name and Nth --original-model. The first triple is primary.
   const routeIds = arrayArg("route");
   const routeNames = arrayArg("name");
-  const incumbentModels = arrayArg("incumbent-model");
+  const originalModels = arrayArg("original-model");
   const providerIds = arrayArg("provider-id");
   const providerRefs = arrayArg("provider-ref");
   const evalPackPaths = arrayArg("eval-pack");
@@ -222,11 +223,11 @@ async function init() {
   if (credential.kind === "account" && !repoFullName) {
     usage(1, "init", "Missing --repo and unable to detect one from git remote. Your login covers several repositories, so name one.");
   }
-  if (routeIds.length === 0 || routeNames.length === 0 || incumbentModels.length === 0) {
-    usage(1, "init", "Missing --route, --name, or --incumbent-model.");
+  if (routeIds.length === 0 || routeNames.length === 0 || originalModels.length === 0) {
+    usage(1, "init", "Missing --route, --name, or --original-model.");
   }
-  if (routeIds.length !== routeNames.length || routeIds.length !== incumbentModels.length) {
-    usage(1, "init", "When repeating routes, pass one --name and one --incumbent-model per --route (in the same order).");
+  if (routeIds.length !== routeNames.length || routeIds.length !== originalModels.length) {
+    usage(1, "init", "When repeating routes, pass one --name and one --original-model per --route (in the same order).");
   }
   if ((providerIds.length === 0) !== (providerRefs.length === 0)) {
     usage(1, "init", "Pass --provider-id and --provider-ref together.");
@@ -254,7 +255,7 @@ async function init() {
   const routeSpecs = routeIds.map((id, index) => ({
     route_id: id,
     name: routeNames[index],
-    incumbent_model: incumbentModels[index],
+    original_model: originalModels[index],
     provider_id: providerIds[index],
     provider_ref: providerRefs[index],
     eval_pack: evalPacks[index],
@@ -270,7 +271,7 @@ async function init() {
   }
   const routeId = routeSpecs[0].route_id;
   const routeName = routeSpecs[0].name;
-  const incumbentModel = routeSpecs[0].incumbent_model;
+  const originalModel = routeSpecs[0].original_model;
 
   const recoveryUrl = existsSync(path.join(outputDir, ".benchrouter/benchrouter.yml"))
     ? "https://benchrouter.com/cli/new"
@@ -410,7 +411,7 @@ async function init() {
     const rotateUrl = typeof committedPacket.rotate_url === "string" && committedPacket.rotate_url.length > 0
       ? committedPacket.rotate_url
       : "https://benchrouter.com/keys";
-    process.stdout.write(`API key already issued. Reuse the stored API key at activation. If it is lost, create a replacement at ${rotateUrl} or use benchrouter login followed by benchrouter keys create --product-id <product-id>. Do not restart setup to recover a key.\n`);
+    process.stdout.write(`API key already issued. Reuse the stored API key at activation. If it is lost, create a replacement at ${rotateUrl} or run npx --yes benchrouter@latest keys create --group-id <group-id> (find the ID with npx --yes benchrouter@latest groups list). Do not restart setup to recover a key.\n`);
   }
   if (credential.source === "config" && credential.kind === "setup") {
     try {
@@ -424,7 +425,7 @@ async function init() {
   printInitNextSteps();
 
   process.stdout.write("\nSuggested PR body:\n");
-  process.stdout.write(prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel, packetPaths }));
+  process.stdout.write(prBodyTemplate({ targetRepo, routeId, routeName, originalModel, packetPaths }));
 }
 
 // Validate the manifest init plans to write with the same rules doctor uses.
@@ -830,7 +831,7 @@ function printInitNextSteps() {
   process.stdout.write("- Tell your coding agent: read .benchrouter/SETUP_README.md before editing. It explains the evaluation PR, eval evidence, scorer, calibration, and later activation.\n");
   process.stdout.write("- Keep production code and host configuration unchanged in the evaluation PR. Store the API key for later activation; it does not expire with the setup code.\n");
   process.stdout.write("- BenchRouter Evals uses GitHub OIDC. Do not add an eval API key to GitHub Actions.\n");
-  process.stdout.write("- Run relevant product tests/build and `npx --yes benchrouter@latest doctor --phase evaluation` before opening the PR.\n");
+  process.stdout.write("- Run the app's tests and build, and `npx --yes benchrouter@latest doctor --phase evaluation`, before opening the PR.\n");
 }
 
 function callSiteBody(spec) {
@@ -868,7 +869,7 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
     route: {
       route_id: primary.route_id,
       name: primary.name,
-      incumbent_model: primary.incumbent_model,
+      original_model: primary.original_model,
       provider_id: primary.provider_id,
       provider_ref: primary.provider_ref,
       eval_pack: primary.eval_pack,
@@ -880,7 +881,7 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
       ? additional.map((spec) => ({
           route_id: spec.route_id,
           name: spec.name,
-          incumbent_model: spec.incumbent_model,
+          original_model: spec.original_model,
           provider_id: spec.provider_id,
           provider_ref: spec.provider_ref,
           eval_pack: spec.eval_pack,
@@ -921,8 +922,8 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
     if (errorCode === "setup_code_expired" || errorCode === "setup_scope_expired") {
       fail(`Setup access expired. Refresh it at ${recoveryUrl} and run init again.`);
     }
-    if (isUnsupportedIncumbentModel(response.status, error)) {
-      fail(unsupportedIncumbentMessage(primary.incumbent_model));
+    if (isUnsupportedOriginalModel(response.status, error)) {
+      fail(unsupportedOriginalModelMessage(primary.original_model));
     }
     if (errorCode === "model_replacement_confirmation_required") {
       fail(modelReplacementMessage(error, matchingReplacementRouteSpec(error, routeSpecs)));
@@ -933,8 +934,8 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
     if (errorCode === "approved_baseline_not_available") {
       fail(browserApprovalUnavailableMessage(primary));
     }
-    if (errorCode === "incumbent_observation_changed") {
-      fail(incumbentObservationChangedMessage(primary));
+    if (errorCode === "original_model_observation_changed") {
+      fail(originalModelObservationChangedMessage(primary));
     }
     fail(`Setup packet request failed (${response.status}): ${errorText}`);
   }
@@ -1001,7 +1002,7 @@ async function models() {
     usage(0, "models");
   }
   // One model's results on a route: `benchrouter evals model <route-key> <model-id>`.
-  if (args._.length > 1) usage(1, "models", "models takes no arguments. For one model on a route, use: benchrouter evals model <route-key> <model-id>");
+  if (args._.length > 1) usage(1, "models", "models takes no arguments. For one model on a route, use: npx --yes benchrouter@latest evals model <route-key> <model-id>");
 
   const apiUrl = stringArg("api-url", "https://api.benchrouter.com").replace(/\/+$/, "");
   const filter = stringArg("filter");
@@ -1041,7 +1042,7 @@ async function doctor() {
   // #961 item 7: --full runs every check that does not spend money. A check it cannot run fails.
   const full = Boolean(args.full);
   if (phase !== "evaluation" && phase !== "activation") fail("--phase must be evaluation or activation.");
-  if (phase === "activation" && !selectedRouteId) fail("Activation checks require --route product/route.");
+  if (phase === "activation" && !selectedRouteId) fail("Activation checks require --route group/route.");
   if (args["live-chat-completions"] && phase !== "activation") fail("--live-chat-completions requires --phase activation and --route. It makes a billable diagnostic request.");
   if (full && args["skip-github-workflow"]) fail("--full runs every check, so it cannot skip the GitHub workflow check. Drop --skip-github-workflow.");
   const failures = [];
@@ -1115,7 +1116,7 @@ async function doctor() {
       const current = parsed.scripts?.[name];
       if (current === undefined) failures.push(`package.json scripts.${name} must be ${value}`);
       else if (current !== value && (KIT_SCRIPT_HISTORY[name] ?? []).includes(current)) {
-        failures.push(`package.json scripts.${name} is an older BenchRouter value (${JSON.stringify(current)}); run benchrouter upgrade to set ${JSON.stringify(value)}.`);
+        failures.push(`package.json scripts.${name} is an older BenchRouter value (${JSON.stringify(current)}); run npx --yes benchrouter@latest upgrade to set ${JSON.stringify(value)}.`);
       } else if (current !== value) {
         failures.push(`package.json scripts.${name} is ${JSON.stringify(current)}, not BenchRouter's ${JSON.stringify(value)}. ` +
           `BenchRouter owns ${name}: rename your script to a name outside benchrouter:, then set ${name} back to ${JSON.stringify(value)} (upgrade does this).`);
@@ -1179,7 +1180,7 @@ async function doctor() {
       skipped.push(`live proxy authentication and route resolution: ${proxyResult.reason}`);
     }
   } else {
-    skipped.push("live proxy authentication and route resolution: no request made; --phase activation --route product/route --live-chat-completions opts into a billable Chat Completions diagnostic");
+    skipped.push("live proxy authentication and route resolution: no request made; --phase activation --route group/route --live-chat-completions opts into a billable Chat Completions diagnostic");
   }
 
   if (!args["skip-github-workflow"]) {
@@ -1464,7 +1465,7 @@ function validateCasesForDoctor(casesPath, relPath, failures) {
   }
   // A real runnable case mirrors the eval harness's isRunnableCase: an id plus either a non-empty
   // input request body (test-derived/authored declared cases) OR a non-empty messages array (captured/legacy).
-  // reference_output is optional — the captured source records it as an incumbent calibration sample;
+  // reference_output is optional — the captured source records it as an original-model calibration sample;
   // test-derived/authored leave it null and carry the expected decision in scorer_metadata / the scorer.
   const realCases = cases.filter(
     (c) =>
@@ -1480,15 +1481,15 @@ function validateCasesForDoctor(casesPath, relPath, failures) {
   }
 }
 
-function isUnsupportedIncumbentModel(status, error) {
+function isUnsupportedOriginalModel(status, error) {
   if (status !== 400 || !error || typeof error !== "object") {
     return false;
   }
-  return error.code === "model_not_allowed" && String(error.message ?? "").includes("route.incumbent_model");
+  return error.code === "model_not_allowed" && String(error.message ?? "").includes("route.original_model");
 }
 
-function unsupportedIncumbentMessage(modelId) {
-  return `BenchRouter did not accept the incumbent model: ${modelId}
+function unsupportedOriginalModelMessage(modelId) {
+  return `BenchRouter did not accept the original model: ${modelId}
 Do not substitute another model. Confirm the exact model ID.
 For a direct provider, also pass --provider-id and --provider-ref.
 List catalog IDs with: npx --yes benchrouter@latest models`;
@@ -1505,15 +1506,15 @@ function modelReplacementMessage(error, routeSpec) {
     ? error.alternatives.filter(isReplacementAlternative)
     : [];
   if (!routeSpec || !approvalUrl || !canonicalOriginal || alternatives.length === 0) {
-    return `BenchRouter requires a replacement for the observed incumbent, but it did not return complete matching approval evidence.
+    return `BenchRouter requires a replacement for the observed original model, but it did not return complete matching approval evidence.
 Do not choose or substitute a model. Start a new setup session and run the same init command again.`;
   }
   const choices = `\nApproved replacement choices:\n${alternatives.map(formatReplacementAlternative).join("\n")}`;
   const expires = typeof error.approval_expires_at === "string"
-    ? `\nApproval context expires at: ${error.approval_expires_at}`
+    ? `\nApproval context expires at: ${localMinute(error.approval_expires_at)}`
     : "";
-  return `The observed incumbent cannot serve and needs browser approval for a replacement.
-Observed model: ${routeSpec.incumbent_model}
+  return `The observed original model cannot serve and needs browser approval for a replacement.
+Observed model: ${routeSpec.original_model}
 Provider: ${routeSpec.provider_id ?? "not supplied"}
 Exact provider reference: ${routeSpec.provider_ref ?? "not supplied"}
 Canonical original: ${canonicalOriginal}${choices}${expires}
@@ -1524,16 +1525,16 @@ After browser approval, rerun the exact same init command unchanged.`;
 }
 
 function matchingReplacementRouteSpec(error, routeSpecs) {
-  return routeSpecs.find((routeSpec) => matchesObservedIncumbent(error.observed_incumbent, routeSpec)) ?? null;
+  return routeSpecs.find((routeSpec) => matchesObservedOriginalModel(error.observed_original_model, routeSpec)) ?? null;
 }
 
-function matchesObservedIncumbent(observed, routeSpec) {
+function matchesObservedOriginalModel(observed, routeSpec) {
   if (!observed || typeof observed !== "object") {
     return false;
   }
   const providerId = typeof observed.provider_id === "string" ? observed.provider_id : undefined;
   const providerRef = typeof observed.provider_ref === "string" ? observed.provider_ref : undefined;
-  return observed.observed_model === routeSpec.incumbent_model
+  return observed.observed_model === routeSpec.original_model
     && providerId === routeSpec.provider_id
     && providerRef === routeSpec.provider_ref;
 }
@@ -1555,7 +1556,7 @@ function formatReplacementAlternative(alternative) {
     prices.push(`output $${alternative.output_usd_per_million}/1M`);
   }
   if (typeof alternative.price_multiple === "number") {
-    prices.push(`${alternative.price_multiple}x incumbent price`);
+    prices.push(`${alternative.price_multiple}x original-model price`);
   }
   const priceText = prices.length > 0 ? `; ${prices.join(", ")}` : "";
   return `- ${alternative.canonical_id} (${alternative.relation_type}${priceText}): ${alternative.reason}`;
@@ -1564,7 +1565,7 @@ function formatReplacementAlternative(alternative) {
 function providerIdentityReviewMessage(error, routeSpec) {
   const reason = typeof error.message === "string" ? `\nReason: ${error.message}` : "";
   const detail = typeof error.reason === "string" ? ` (${error.reason})` : "";
-  const model = routeSpec.incumbent_model;
+  const model = routeSpec.original_model;
   const steps = [
     `Confirm the exact model ID the call site sends. List catalog IDs with: npx --yes benchrouter@latest models --filter ${shellQuote(model.split("/").at(-1))}`,
     ...(routeSpec.provider_id === "openrouter" ? [] : [
@@ -1572,7 +1573,7 @@ function providerIdentityReviewMessage(error, routeSpec) {
     ]),
     `If the inputs are exact, ask BenchRouter to review the catalog identity: npx --yes benchrouter@latest feedback --kind bug --error-code provider_identity_review_required --route ${shellQuote(routeSpec.route_id)} ${shellQuote(`Catalog review for ${model}`)}`
   ];
-  return `provider_identity_review_required: BenchRouter cannot prove the identity of the observed incumbent.
+  return `provider_identity_review_required: BenchRouter cannot prove the identity of the observed original model.
 Route: ${routeSpec.route_id}
 Observed model: ${model}
 Provider: ${routeSpec.provider_id ?? "not supplied"}
@@ -1584,16 +1585,16 @@ After the review, rerun the same init command unchanged.`;
 
 function browserApprovalUnavailableMessage(routeSpec) {
   return `The browser-approved baseline is no longer an available replacement.
-Keep these observed-incumbent inputs unchanged:
-  --incumbent-model ${routeSpec.incumbent_model}
+Keep these original-model inputs unchanged:
+  --original-model ${routeSpec.original_model}
   --provider-id ${routeSpec.provider_id ?? "<same-provider-id>"}
   --provider-ref ${routeSpec.provider_ref ?? "<same-provider-ref>"}
 Rerun the exact same init command unchanged to request current browser approval options.`;
 }
 
-function incumbentObservationChangedMessage(routeSpec) {
-  return `The observed incumbent changed after BenchRouter created the replacement approval context.
-Current model: ${routeSpec.incumbent_model}
+function originalModelObservationChangedMessage(routeSpec) {
+  return `The observed original model changed after BenchRouter created the replacement approval context.
+Current model: ${routeSpec.original_model}
 Current provider: ${routeSpec.provider_id ?? "not supplied"}
 Current provider reference: ${routeSpec.provider_ref ?? "not supplied"}
 Do not substitute a model or remove provider metadata. Restore the exact observed inputs, or start a new setup session if the original observation was wrong.`;
@@ -1890,7 +1891,7 @@ function isBenchRouterKitFile(relativePath) {
   return [GITIGNORE_PATH, ".benchrouter/README.md", ".benchrouter/SETUP_README.md", WORKFLOW_PATH].includes(relativePath);
 }
 
-function prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel, packetPaths }) {
+function prBodyTemplate({ targetRepo, routeId, routeName, originalModel, packetPaths }) {
   const descriptions = {
     ".benchrouter/cases.": "Add cases from tests, captured calls, or authored examples. Include the expected app outcome.",
     ".benchrouter/scorer.": "Implement the scorer for the outcome your app uses.",
@@ -1906,7 +1907,7 @@ function prBodyTemplate({ targetRepo, routeId, routeName, incumbentModel, packet
 
 Repo: ${targetRepo}
 Route: ${routeName} (${routeId})
-Incumbent model: ${incumbentModel}
+Original model: ${originalModel}
 
 ### Fill these in
 
@@ -1915,7 +1916,7 @@ ${checklist.length ? checklist.join("\n") + "\n" : ""}- [ ] In this PR, list the
 - [ ] Check the BenchRouter Evals result on this PR. The workflow uses GitHub OIDC.
 
 ### Rollback
-The evaluation PR does not change production routing. After results and default-branch import, prepare a separate activation patch for this route with its original provider, model (${incumbentModel}), and credential configuration recorded for rollback.
+The evaluation PR does not change production routing. After results and default-branch import, prepare a separate activation patch for this route with its original provider, model (${originalModel}), and credential configuration recorded for rollback.
 `;
 }
 
@@ -2229,7 +2230,7 @@ function fail(message, code = "command_failed", exitCode = 1, { lastStatus, retr
     process.stderr.write(`${JSON.stringify({ ok: false, error, last_status: lastStatus })}\n`);
   } else {
     process.stderr.write(`${message}\n`);
-    if (!suppressFeedback && command !== "feedback") process.stderr.write("If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n");
+    if (!suppressFeedback && command !== "feedback") process.stderr.write("If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n");
   }
   // Wait commands return through their cleanup path and let piped writes drain.
   if (lastStatus !== undefined) {
@@ -2368,13 +2369,13 @@ function usage(status, commandName = "all", message) {
     stream.write(runtimeUsage(commandName));
   } else if (commandName === "init") {
     stream.write(`Usage:
-  benchrouter init --route product/route --name "Route Name" --incumbent-model provider/model \\
+  benchrouter init --route group/route --name "Route Name" --original-model provider/model \\
     --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions [options]
 
 Multiple routes (paired in order; first triple is primary):
   benchrouter init \\
-    --route product/route-a --name "Route A" --incumbent-model provider/model-a \\
-    --route product/route-b --name "Route B" --incumbent-model provider/model-b \\
+    --route group/route-a --name "Route A" --original-model provider/model-a \\
+    --route group/route-b --name "Route B" --original-model provider/model-b \\
     --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
 
 init uses your saved login (\`benchrouter login\`) for a repository that already has a
@@ -2389,17 +2390,17 @@ A new API key is saved to the Git-ignored .benchrouter/runtime-key with mode 060
 Init prints its prefix, secret store commands, and a command to save it in a Git-ignored .env.
 Delete the temporary file after you save the key where you need it.
 
-Routes share one product. Pass repeated route triples during init; the generated
+Routes share one group. Pass repeated route triples during init; the generated
 .benchrouter/benchrouter.yml is the single route declaration. The generated kit
 contains the eval-action workflow stub; the action and the CLI carry the bootstrap.
 
 Options:
   --repo owner/repo        Selects the repository explicitly, even if it matches
                            the GitHub origin remote. Omit it to use that remote.
-  --route <route-key>     Repeatable. Pair each with one --name and one --incumbent-model.
+  --route <route-key>     Repeatable. Pair each with one --name and one --original-model.
                           (--route-id is the deprecated old name.)
   --name <text>           Repeatable. Display name for the matching --route.
-  --incumbent-model <id>  Repeatable. Incumbent model for the matching --route.
+  --original-model <id>  Repeatable. The model the call site uses today (its original model) for the matching --route.
   --provider-id <id>      Repeatable. Direct provider for the matching route.
   --provider-ref <ref>    Repeatable. Exact provider model ref; requires --provider-id.
   --eval-pack <path>       Repeatable. Repository-executable eval JSON for the matching route.
@@ -2503,7 +2504,7 @@ says what is left to do, or "nothing left to do".
       status: "benchrouter status [--repo owner/repo]",
       frontier: "benchrouter frontier <route-key> [--repo owner/repo]",
       failures: "benchrouter failures <route-key> [model] [--repo owner/repo]",
-      explain: "benchrouter explain <model> [--route product/route] [--repo owner/repo]"
+      explain: "benchrouter explain <model> [--route group/route] [--repo owner/repo]"
     }[commandName];
     const routeNote = commandName === "explain"
       ? "\nWith one route in the repository, explain uses it. Pass --route when the repository\nhas no route or several.\n"
@@ -2529,7 +2530,7 @@ Options:
 It signs in without waiting for the browser and prints what to do next.
 
 Usage:
-  benchrouter init --route product/route --name "Route Name" --incumbent-model provider/model \\
+  benchrouter init --route group/route --name "Route Name" --original-model provider/model \\
     --base-url-env OPENAI_BASE_URL --api-family openai_chat_completions
   benchrouter upgrade [--repo owner/repo]
   benchrouter doctor [--full]
@@ -2541,10 +2542,11 @@ Usage:
   benchrouter status [--repo owner/repo] [--json]
   benchrouter frontier <route-key> [--repo owner/repo] [--json]
   benchrouter failures <route-key> [model] [--repo owner/repo] [--json]
-  benchrouter explain <model> [--route product/route] [--repo owner/repo] [--json]
+  benchrouter explain <model> [--route group/route] [--repo owner/repo] [--json]
 ${topLevelControlUsageLines()}
 ${args.all === true ? `\nBenchRouter-internal commands (admin token):\n${internalControlUsageLines()}\n` : ""}
-Run \`benchrouter <command> --help\` for its flags, for example \`benchrouter evals model --help\`.
+Run every command as \`npx --yes benchrouter@latest <command>\`; a global install is not needed.
+Run \`npx --yes benchrouter@latest <command> --help\` for its flags, for example \`npx --yes benchrouter@latest evals model --help\`.
 ${args.all === true ? "" : "Run `benchrouter --help --all` to include BenchRouter-internal commands.\n"}`);
   }
   process.exit(status);

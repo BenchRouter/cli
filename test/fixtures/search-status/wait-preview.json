@@ -5,7 +5,7 @@
   "label": "PR #1 preview",
   "version": "1",
   "serving_model": "google/gemini-2.5-flash-lite",
-  "incumbent": "google/gemini-2.5-flash-lite",
+  "original_model": "google/gemini-2.5-flash-lite",
   "search_status": {
     "state": "searching",
     "eligible": {

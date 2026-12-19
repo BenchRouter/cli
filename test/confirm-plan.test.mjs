@@ -44,7 +44,7 @@ test("409 route_context_busy prints the server message and when to rerun", async
   const withTime = await runCli(["evals", "refresh-preview", "app/chat", "ers_1", "--yes", "--api-url", known.url, ...token]);
   assert.equal(withTime.status, 1);
   assert.match(withTime.stderr, /^BenchRouter evals refresh-preview failed \(409\): Another eval is open on this route\.\n/);
-  assert.match(withTime.stderr, /\nAn eval is already running for PR #12 \(ers_open\); it is expected to finish around 2026-11-04T23:30:00\.000Z\. Rerun this command after that\.\n/);
+  assert.match(withTime.stderr, /\nAn eval is already running for PR #12 \(ers_open\); it is expected to finish around 2026-11-04 18:30 EST\. Rerun this command after that\.\n/);
 
   const unknown = await startServer(t, { [`POST ${refreshPath}`]: await busy("production-unknown-close.json") });
   const noTime = await runCli(["evals", "refresh-preview", "app/chat", "ers_1", "--yes", "--api-url", unknown.url, ...token]);

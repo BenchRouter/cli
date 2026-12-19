@@ -242,14 +242,25 @@ test("doctor refuses a directory where a declared file belongs", { timeout: 4900
   assert.ok(result.stderr.includes(`route ${routeId}: declared file eval/config-dir is not a regular file`), result.stderr);
 });
 
-test("doctor names the seed.incumbent_model rename", { timeout: 4900 }, async (t) => {
+test("doctor names baseline.model for an old seed.baseline_model file (ROUTE-005)", { timeout: 4900 }, async (t) => {
   const root = await createTargetRepo(t, { codeRefText: "const baseURL = process.env.OPENAI_BASE_URL;" });
   const manifest = parseYaml(manifestYaml());
-  manifest.routes[0].seed = { incumbent_model: "openai/gpt-4o-mini" };
+  delete manifest.routes[0].baseline;
+  manifest.routes[0].seed = { baseline_model: "openai/gpt-4o-mini" };
   await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), stringifyYaml(manifest));
   const result = await runCli(["doctor", "--skip-github-workflow", "--api-url", "http://127.0.0.1:9"], root);
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes("seed.incumbent_model was renamed to seed.baseline_model"), result.stderr);
+  assert.ok(result.stderr.includes('seed.baseline_model moved to baseline.model. Replace "seed: {baseline_model: openai/gpt-4o-mini}" with "baseline: {model: openai/gpt-4o-mini}".'), result.stderr);
+});
+
+test("doctor refuses a baseline.reasoning that is not key@revision (ROUTE-005)", { timeout: 4900 }, async (t) => {
+  const root = await createTargetRepo(t, { codeRefText: "const baseURL = process.env.OPENAI_BASE_URL;" });
+  const manifest = parseYaml(manifestYaml());
+  manifest.routes[0].baseline.reasoning = "effort:low";
+  await writeFile(path.join(root, ".benchrouter/benchrouter.yml"), stringifyYaml(manifest));
+  const result = await runCli(["doctor", "--skip-github-workflow", "--api-url", "http://127.0.0.1:9"], root);
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes("baseline.reasoning must be a setting written as key@revision"), result.stderr);
 });
 
 test("doctor allows an undeclared scorer and still checks existing replay cases", { timeout: 4900 }, async (t) => {
@@ -290,7 +301,7 @@ test("RUN-001 init and upgrade reject invalid packages or unwritable destination
       if (problem === "read-only workflow") await chmod(workflowFile, 0o400);
       const before = await readFile(path.join(root, ".benchrouter/README.md"), "utf8");
       const extra = command === "init"
-        ? ["--setup-key", "br_setup_fixture", "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini"]
+        ? ["--setup-key", "br_setup_fixture", "--name", "Chat", "--original-model", "openai/gpt-4o-mini"]
         : ["--account-token", "br_ctrl_fixture", "--yes"];
       const result = await runCli([command, "--repo", "example/app", "--route", routeId, "--output-dir", root, "--api-url", "http://127.0.0.1:9", ...extra], root);
       assert.equal(result.status, 1, result.stdout);
@@ -379,7 +390,7 @@ test("doctor sends an older BenchRouter script value to upgrade, not to a rename
   }, null, 2) + "\n");
   const result = await runCli(["doctor", "--output-dir", root, "--api-url", "http://127.0.0.1:9", "--skip-github-workflow"], root);
   assert.equal(result.status, 1);
-  assert.ok(result.stderr.includes('package.json scripts.benchrouter:calibrate is an older BenchRouter value ("node .benchrouter/benchrouter-calibrate.mjs"); run benchrouter upgrade to set "npx --yes benchrouter@latest calibrate".'), result.stderr);
+  assert.ok(result.stderr.includes('package.json scripts.benchrouter:calibrate is an older BenchRouter value ("node .benchrouter/benchrouter-calibrate.mjs"); run npx --yes benchrouter@latest upgrade to set "npx --yes benchrouter@latest calibrate".'), result.stderr);
   assert.ok(!result.stderr.includes("rename your script"), result.stderr);
 });
 
@@ -777,7 +788,7 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
       routeId,
       "--name",
       "Chat",
-      "--incumbent-model",
+      "--original-model",
       "openai/gpt-4o-mini",
       "--provider-id",
       "openai",
@@ -866,8 +877,8 @@ routes:
     code_refs: [src/local-chat.ts]
     call_site:
       base_url_env: LOCAL_CHAT_BASE_URL
-    seed:
-      baseline_model: local/incumbent
+    baseline:
+      model: local/incumbent
     eval_pack:
       workflow: .github/workflows/benchrouter-evals.yml
       scorer: .benchrouter/scorer.chat.js
@@ -887,21 +898,21 @@ routes:
     name: Server Reconstructed Chat
     code_refs: []
     call_site: { base_url_env: WRONG_BASE_URL }
-    seed: { baseline_model: wrong/model }
+    baseline: { model: wrong/model }
     eval_pack: { workflow: wrong, scorer: wrong, result_schema: wrong, case_refs: [wrong] }
   - id: summarize
     route_id: app/summarize
     name: Summarize
     code_refs: [src/summarize.ts]
     call_site: { base_url_env: SUMMARIZE_BASE_URL }
-    seed: { baseline_model: openai/gpt-5.4-nano }
+    baseline: { model: openai/gpt-5.4-nano }
     eval_pack: { workflow: .github/workflows/benchrouter-evals.yml, scorer: .benchrouter/scorer.summarize.js, result_schema: benchrouter.result.v1, case_refs: [.benchrouter/cases.summarize.json] }
   - id: classify
     route_id: app/classify
     name: Classify
     code_refs: [src/classify.ts]
     call_site: { base_url_env: CLASSIFY_BASE_URL }
-    seed: { baseline_model: google/gemini-2.5-flash-lite }
+    baseline: { model: google/gemini-2.5-flash-lite }
     eval_pack: { workflow: .github/workflows/benchrouter-evals.yml, scorer: .benchrouter/scorer.classify.js, result_schema: benchrouter.result.v1, case_refs: [.benchrouter/cases.classify.json] }
 `;
   const setupServer = await startFixtureProxy(t, {
@@ -924,8 +935,8 @@ routes:
   });
   const command = [
     "init", "--setup-key", "br_setup_add_route", "--repo", "example/app",
-    "--route", "app/summarize", "--name", "Summarize", "--incumbent-model", "openai/gpt-5.4-nano",
-    "--route", "app/classify", "--name", "Classify", "--incumbent-model", "google/gemini-2.5-flash-lite",
+    "--route", "app/summarize", "--name", "Summarize", "--original-model", "openai/gpt-5.4-nano",
+    "--route", "app/classify", "--name", "Classify", "--original-model", "google/gemini-2.5-flash-lite",
     "--api-url", setupServer.url, "--output-dir", root
   ];
 
@@ -982,7 +993,7 @@ test("init with a key file in the way leaves the kit and manifest untouched", as
   });
   const result = await runCli([
     "init", "--setup-key", "br_setup_fixture", "--repo", "example/app",
-    "--route", routeId, "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini",
+    "--route", routeId, "--name", "Chat", "--original-model", "openai/gpt-4o-mini",
     "--api-url", setupServer.url
   ], root);
 
@@ -1014,7 +1025,7 @@ test("init does not commit the server packet before local file application succe
 
   const result = await runCli([
     "init", "--setup-key", "br_setup_fixture", "--repo", "example/app",
-    "--route", routeId, "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini",
+    "--route", routeId, "--name", "Chat", "--original-model", "openai/gpt-4o-mini",
     "--api-url", setupServer.url, "--output-dir", root
   ], root);
 
@@ -1051,7 +1062,7 @@ test("init dry run lists what it would write apart from what it would skip", asy
 
   const result = await runCli([
     "init", "--setup-key", "br_setup_fixture", "--repo", "example/app",
-    "--route", routeId, "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini",
+    "--route", routeId, "--name", "Chat", "--original-model", "openai/gpt-4o-mini",
     "--api-url", setupServer.url, "--output-dir", root, "--dry-run"
   ], root);
 
@@ -1086,7 +1097,7 @@ test("re-init without --force keeps a customer .gitignore and merges the local r
   });
   const result = await runCli([
     "init", "--setup-key", "br_setup_fixture", "--repo", "example/app",
-    "--route", routeId, "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini",
+    "--route", routeId, "--name", "Chat", "--original-model", "openai/gpt-4o-mini",
     "--api-url", setupServer.url, "--output-dir", root, "--dry-run"
   ], root);
   assert.equal(result.status, 0, result.stderr);
@@ -1108,7 +1119,7 @@ test("init requires direct-provider identity flags together", async (t) => {
       routeId,
       "--name",
       "Chat",
-      "--incumbent-model",
+      "--original-model",
       "openai/gpt-4o-mini",
       "--provider-id",
       "openai",
@@ -1144,7 +1155,7 @@ test("init gives an actionable initial-setup key expiry error", async (t) => {
       routeId,
       "--name",
       "Chat",
-      "--incumbent-model",
+      "--original-model",
       "openai/gpt-4o-mini",
       "--api-url",
       setupServer.url,
@@ -1158,7 +1169,7 @@ test("init gives an actionable initial-setup key expiry error", async (t) => {
   assert.equal(
     result.stderr,
     "Setup access expired. Refresh it at https://benchrouter.com/cli and run init again.\n" +
-      "If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n"
+      "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(setupServer.requests.length, 1);
 });
@@ -1185,7 +1196,7 @@ test("init sends expired add-route setup scope back to the add-route flow", asyn
       routeId,
       "--name",
       "Chat",
-      "--incumbent-model",
+      "--original-model",
       "openai/gpt-4o-mini",
       "--api-url",
       setupServer.url,
@@ -1199,7 +1210,7 @@ test("init sends expired add-route setup scope back to the add-route flow", asyn
   assert.equal(
     result.stderr,
     "Setup access expired. Refresh it at https://benchrouter.com/cli/new and run init again.\n" +
-      "If BenchRouter's docs don't explain this, report it: benchrouter feedback --kind doc_gap '<what happened>'\n"
+      "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(setupServer.requests.length, 1);
 });
@@ -1218,7 +1229,7 @@ test("init prints the recorded browser approval URL and preserves the exact obse
       "--setup-key", "br_setup_model_choice_fixture",
       "--route", routeId,
       "--name", "Chat",
-      "--incumbent-model", "grok-4-1-fast-reasoning-latest",
+      "--original-model", "grok-4-1-fast-reasoning-latest",
       "--provider-id", "xai",
       "--provider-ref", "grok-4-1-fast-reasoning-latest",
       "--api-url", setupServer.url,
@@ -1232,8 +1243,8 @@ test("init prints the recorded browser approval URL and preserves the exact obse
   assert.match(result.stderr, /Provider: xai/);
   assert.match(result.stderr, /Exact provider reference: grok-4-1-fast-reasoning-latest/);
   assert.match(result.stderr, /Canonical original: x-ai\/grok-4\.1-fast/);
-  assert.match(result.stderr, /x-ai\/grok-4\.3 \(provider_recommended_successor; input \$1\.25\/1M, output \$2\.5\/1M, 5\.3571x incumbent price\)/);
-  assert.match(result.stderr, /Approval context expires at: 2026-09-14T17:29:48\.651Z/);
+  assert.match(result.stderr, /x-ai\/grok-4\.3 \(provider_recommended_successor; input \$1\.25\/1M, output \$2\.5\/1M, 5\.3571x original-model price\)/);
+  assert.match(result.stderr, /Approval context expires at: 2026-09-14 13:29 EDT/);
   assert.match(
     result.stderr,
     /https:\/\/benchrouter\.com\/setup\/authorize\?approval=incapproval_3a4ebf2c77524af8ac552d0b6bd5578b/
@@ -1245,7 +1256,7 @@ test("init prints the recorded browser approval URL and preserves the exact obse
   assert.deepEqual(setupServer.requests[0].body.route, {
     route_id: routeId,
     name: "Chat",
-    incumbent_model: "grok-4-1-fast-reasoning-latest",
+    original_model: "grok-4-1-fast-reasoning-latest",
     provider_id: "xai",
     provider_ref: "grok-4-1-fast-reasoning-latest"
   });
@@ -1264,12 +1275,12 @@ test("init maps recorded browser approval to the matching additional route", asy
     "--setup-key", "br_setup_additional_model_choice_fixture",
     "--route", routeId,
     "--name", "Chat",
-    "--incumbent-model", "openai/gpt-4o-mini",
+    "--original-model", "openai/gpt-4o-mini",
     "--provider-id", "openai",
     "--provider-ref", "gpt-4o-mini-2024-07-18",
     "--route", "app/reasoning",
     "--name", "Reasoning",
-    "--incumbent-model", "grok-4-1-fast-reasoning-latest",
+    "--original-model", "grok-4-1-fast-reasoning-latest",
     "--provider-id", "xai",
     "--provider-ref", "grok-4-1-fast-reasoning-latest",
     "--api-url", setupServer.url,
@@ -1289,14 +1300,14 @@ test("init maps recorded browser approval to the matching additional route", asy
   assert.deepEqual(setupServer.requests[0].body.route, {
     route_id: routeId,
     name: "Chat",
-    incumbent_model: "openai/gpt-4o-mini",
+    original_model: "openai/gpt-4o-mini",
     provider_id: "openai",
     provider_ref: "gpt-4o-mini-2024-07-18"
   });
   assert.deepEqual(setupServer.requests[0].body.routes, [{
     route_id: "app/reasoning",
     name: "Reasoning",
-    incumbent_model: "grok-4-1-fast-reasoning-latest",
+    original_model: "grok-4-1-fast-reasoning-latest",
     provider_id: "xai",
     provider_ref: "grok-4-1-fast-reasoning-latest"
   }]);
@@ -1315,12 +1326,12 @@ test("init preserves a route-bound browser URL when routes share one observed tu
     "--setup-key", "br_setup_shared_model_choice_fixture",
     "--route", "app/reasoning-primary",
     "--name", "Primary reasoning",
-    "--incumbent-model", "grok-4-1-fast-reasoning-latest",
+    "--original-model", "grok-4-1-fast-reasoning-latest",
     "--provider-id", "xai",
     "--provider-ref", "grok-4-1-fast-reasoning-latest",
     "--route", "app/reasoning-secondary",
     "--name", "Secondary reasoning",
-    "--incumbent-model", "grok-4-1-fast-reasoning-latest",
+    "--original-model", "grok-4-1-fast-reasoning-latest",
     "--provider-id", "xai",
     "--provider-ref", "grok-4-1-fast-reasoning-latest",
     "--api-url", setupServer.url,
@@ -1338,14 +1349,14 @@ test("init preserves a route-bound browser URL when routes share one observed tu
   assert.deepEqual(setupServer.requests[0].body.route, {
     route_id: "app/reasoning-primary",
     name: "Primary reasoning",
-    incumbent_model: "grok-4-1-fast-reasoning-latest",
+    original_model: "grok-4-1-fast-reasoning-latest",
     provider_id: "xai",
     provider_ref: "grok-4-1-fast-reasoning-latest"
   });
   assert.deepEqual(setupServer.requests[0].body.routes, [{
     route_id: "app/reasoning-secondary",
     name: "Secondary reasoning",
-    incumbent_model: "grok-4-1-fast-reasoning-latest",
+    original_model: "grok-4-1-fast-reasoning-latest",
     provider_id: "xai",
     provider_ref: "grok-4-1-fast-reasoning-latest"
   }]);
@@ -1364,7 +1375,7 @@ test("init sends an unknown provider identity to review without offering substit
     "--setup-key", "br_setup_provider_review_fixture",
     "--route", routeId,
     "--name", "Synopsis",
-    "--incumbent-model", "claude-haiku-4-5-20991231",
+    "--original-model", "claude-haiku-4-5-20991231",
     "--provider-id", "anthropic",
     "--provider-ref", "claude-haiku-4-5-20991231",
     "--api-url", setupServer.url,
@@ -1372,7 +1383,7 @@ test("init sends an unknown provider identity to review without offering substit
   ], root);
 
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /cannot prove the identity of the observed incumbent/);
+  assert.match(result.stderr, /cannot prove the identity of the observed original model/);
   assert.match(result.stderr, /Observed model: claude-haiku-4-5-20991231/);
   assert.match(result.stderr, /Provider: anthropic/);
   assert.match(result.stderr, /Exact provider reference: claude-haiku-4-5-20991231/);
@@ -1387,14 +1398,14 @@ test("init sends an unknown provider identity to review without offering substit
   assert.deepEqual(setupServer.requests[0].body.route, {
     route_id: routeId,
     name: "Synopsis",
-    incumbent_model: "claude-haiku-4-5-20991231",
+    original_model: "claude-haiku-4-5-20991231",
     provider_id: "anthropic",
     provider_ref: "claude-haiku-4-5-20991231"
   });
 
   const json = await runCli([
     "init", "--json", "--setup-key", "br_setup_provider_review_fixture", "--route", routeId, "--name", "Synopsis",
-    "--incumbent-model", "claude-haiku-4-5-20991231", "--provider-id", "anthropic", "--provider-ref", "claude-haiku-4-5-20991231",
+    "--original-model", "claude-haiku-4-5-20991231", "--provider-id", "anthropic", "--provider-ref", "claude-haiku-4-5-20991231",
     "--api-url", setupServer.url, "--output-dir", root
   ], root);
   assert.equal(json.status, 1);
@@ -1442,12 +1453,12 @@ test("init maps validated repository-executable eval packs to matching routes", 
     "--setup-key", "br_setup_executable_pack_fixture",
     "--route", "app/route-a",
     "--name", "Route A",
-    "--incumbent-model", "openai/gpt-4o-mini",
+    "--original-model", "openai/gpt-4o-mini",
     "--eval-pack", "route-a-pack.json",
     "--api-family", "anthropic_messages",
     "--route", "app/route-b",
     "--name", "Route B",
-    "--incumbent-model", "openai/gpt-4o-mini",
+    "--original-model", "openai/gpt-4o-mini",
     "--eval-pack", "route-b-pack.json",
     "--api-family", "openai_responses",
     "--api-url", setupServer.url,
@@ -1477,7 +1488,7 @@ test("init rejects an unsafe or mutable executable eval pack before HTTP", async
     "--setup-key", "br_setup_invalid_executable_pack",
     "--route", routeId,
     "--name", "Chat",
-    "--incumbent-model", "openai/gpt-4o-mini",
+    "--original-model", "openai/gpt-4o-mini",
     "--eval-pack", "eval-pack.json",
     "--api-family", "openai_chat_completions",
     "--api-url", "http://127.0.0.1:9",
@@ -1560,7 +1571,7 @@ test("init completes evaluation files when its runtime key was already provision
       routeId,
       "--name",
       "Chat",
-      "--incumbent-model",
+      "--original-model",
       "openai/gpt-4o-mini",
       "--api-url",
       setupServer.url,
@@ -1686,7 +1697,7 @@ test("init with the CLI login sends it as the bearer and needs a repository", as
     status: 200,
     body: { repo_full_name: "example/app", setup_packet: { files: [{ path: ".benchrouter/README.md", content: "# BenchRouter\n" }] } }
   });
-  const route = ["--route", routeId, "--name", "Chat", "--incumbent-model", "openai/gpt-4o-mini", "--api-url", setupServer.url, "--output-dir", root, "--dry-run"];
+  const route = ["--route", routeId, "--name", "Chat", "--original-model", "openai/gpt-4o-mini", "--api-url", setupServer.url, "--output-dir", root, "--dry-run"];
 
   const noRepo = await runCli(["init", ...route], root, { BENCHROUTER_ACCOUNT_TOKEN: "br_ctrl_init" });
   assert.equal(noRepo.status, 1);
@@ -1720,7 +1731,7 @@ test("upgrade and init print the nested error message, not raw JSON", async (t) 
   assert.equal(upgrade.status, 1);
   assert.ok(upgrade.stderr.startsWith("Setup kit upgrade request failed (409): Kit refused for example/app.\n"), upgrade.stderr);
   const init = await runCli(["init", "--account-token", "br_ctrl_fixture", "--repo", "example/app", "--route", routeId, "--name", "Chat",
-    "--incumbent-model", "openai/gpt-4o-mini", "--api-url", server.url, "--output-dir", root, "--dry-run"], root);
+    "--original-model", "openai/gpt-4o-mini", "--api-url", server.url, "--output-dir", root, "--dry-run"], root);
   assert.equal(init.status, 1);
   assert.ok(init.stderr.startsWith("Setup packet request failed (409): Kit refused for example/app.\n"), init.stderr);
 });
@@ -1951,7 +1962,7 @@ test("ownership warnings use per-script history and CommonMark fences", async (t
     body: { repo_full_name: "example/app", setup_packet: { files: [{ path: ".benchrouter/README.md", content: "# BenchRouter\n" }] } }
   });
   const init = await runCli(["init", "--setup-key", "br_setup_fixture", "--repo", "example/app", "--route", routeId, "--name", "Chat",
-    "--incumbent-model", "openai/gpt-4o-mini", "--api-url", setupServer.url, "--output-dir", root, "--force", "--dry-run"], root);
+    "--original-model", "openai/gpt-4o-mini", "--api-url", setupServer.url, "--output-dir", root, "--force", "--dry-run"], root);
   assert.equal(init.status, 0, init.stderr);
   assert.ok(init.stdout.includes("(sections: ## Tabbed notes)"), init.stdout);
 });
@@ -2171,8 +2182,8 @@ test("init pairs --api-family with routes and sends it on each call_site", async
     body: { error: "setup_scope_expired", message: "BenchRouter setup access has expired" }
   });
   const routes = [
-    "--route", "app/route-a", "--name", "Route A", "--incumbent-model", "openai/gpt-4o-mini",
-    "--route", "app/route-b", "--name", "Route B", "--incumbent-model", "openai/gpt-4o-mini"
+    "--route", "app/route-a", "--name", "Route A", "--original-model", "openai/gpt-4o-mini",
+    "--route", "app/route-b", "--name", "Route B", "--original-model", "openai/gpt-4o-mini"
   ];
   const base = ["init", "--setup-key", "br_setup_api_family", "--api-url", setupServer.url, "--output-dir", root, ...routes];
 
@@ -2208,7 +2219,7 @@ routes:
     name: Local Chat Name
     code_refs: [src/chat.ts]
     call_site: { base_url_env: MY_CLAUDE_URL }
-    seed: { baseline_model: anthropic/claude-haiku-4.5 }
+    baseline: { model: anthropic/claude-haiku-4.5 }
     eval_pack:
       mode: repository_executable
       api_family: openai_chat_completions
@@ -2235,7 +2246,7 @@ routes:
 
   const result = await runCli([
     "init", "--setup-key", "br_setup_api_family_merge", "--repo", "example/app",
-    "--route", "app/chat", "--name", "Chat", "--incumbent-model", "anthropic/claude-haiku-4.5",
+    "--route", "app/chat", "--name", "Chat", "--original-model", "anthropic/claude-haiku-4.5",
     "--base-url-env", "MY_CLAUDE_URL", "--api-family", "anthropic_messages",
     "--api-url", setupServer.url, "--output-dir", root
   ], root);
@@ -2264,8 +2275,8 @@ routes:
     call_site:
       base_url_env: OPENAI_BASE_URL
       api_family: openai_chat_completions
-    seed:
-      baseline_model: openai/gpt-4o-mini
+    baseline:
+      model: openai/gpt-4o-mini
     eval_pack:
       id: chat_v1
       config_path: .benchrouter/benchrouter.yml
@@ -2290,8 +2301,8 @@ function multiRouteManifestYaml() {
       api_family: openai_chat_completions
       provider_id: openai
       provider_ref: gpt-5.4-nano
-    seed:
-      baseline_model: openai/gpt-5.4-nano
+    baseline:
+      model: openai/gpt-5.4-nano
     eval_pack:
       id: summarize_v1
       config_path: .benchrouter/benchrouter.yml
@@ -2324,8 +2335,8 @@ routes:
       api_family: anthropic_messages
       provider_id: anthropic
       provider_ref: claude-haiku-4-5-20251001
-    seed:
-      baseline_model: anthropic/claude-haiku-4.5
+    baseline:
+      model: anthropic/claude-haiku-4.5
     eval_pack:
       mode: repository_executable
       api_family: anthropic_messages

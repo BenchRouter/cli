@@ -92,6 +92,17 @@ function run(api, args, onStart) {
   });
 }
 
+/** A healthy search with no decision yet: exit 0, the last status, and `wait.done` false. */
+function stillRunning(result, code) {
+  assert.equal(result.status, 0, result.stderr.slice(0, 500));
+  assert.equal(result.stderr, "");
+  const body = JSON.parse(result.stdout);
+  assert.equal(body.wait.done, false);
+  assert.equal(body.wait.code, code);
+  assert.ok(body.wait.message);
+  return body;
+}
+
 function failure(result, exitCode, code) {
   assert.equal(result.status, exitCode, result.stderr.slice(0, 500));
   assert.equal(result.stdout, "");
@@ -247,7 +258,7 @@ test("PR lifecycle, grace, disappearance, and merge while searching", async (t) 
       const result = await api.poll();
       assert.equal(result.code, "pr_" + pr_state);
       assert.match(result.message, /Preview ended/);
-      if (pr_state === "merged") assert.ok(result.message.includes("benchrouter evals wait " + route));
+      if (pr_state === "merged") assert.ok(result.message.includes("npx --yes benchrouter@latest evals wait " + route));
     }
   }
   const appear = await replay(t, prPath, [missing, preview, done]);
@@ -287,7 +298,7 @@ test("rate limits respect both forms of Retry-After and the deadline", async (t)
   assert.ok(result.delays[1] > 25000 && result.delays[1] <= 30000);
   assert.equal(result.delays[2], 10000);
   const long = await replay(t, statusPath, [limit("60")]);
-  failure(await long.cli(["wait", route, "--timeout", "60", "--json"]), 2, "wait_timeout");
+  stillRunning(await long.cli(["wait", route, "--timeout", "60", "--json"]), "wait_timeout");
 });
 
 test("transient failures back off, recover, reset and exhaust the continuous outage budget", async (t) => {
@@ -351,13 +362,13 @@ for (const args of [["wait", route], ["status", route, "--wait"]]) {
     assert.equal(success.stderr, "");
     const blocked = failure(await api.cli([...args, "--json"]), 1, "eval_wait_blocked");
     assert.deepEqual(blocked.last_status.search_status, held.search_status);
-    const timeout = failure(await api.cli([...args, "--json", "--timeout", "1"]), 2, "wait_timeout");
-    assert.deepEqual(timeout.last_status.search_status, running.search_status);
+    const timeout = stillRunning(await api.cli([...args, "--json", "--timeout", "1"]), "wait_timeout");
+    assert.deepEqual(timeout.search_status, running.search_status);
   });
   test(`${args.join(" ")} aborts a stalled ${args[0] === "wait" ? "request" : "response body"}`, async (t) => {
     const api = await replay(t, statusPath, [(res) => { if (args[0] === "status") res.write("{"); }]);
     const result = await api.cli([...args, "--json", "--timeout", "1s"]);
-    assert.equal(failure(result, 2, "wait_timeout").last_status, null);
+    assert.equal(stillRunning(result, "wait_timeout").search_status, undefined);
     assert.equal(api.requests.length, 1);
   });
 }
@@ -374,19 +385,19 @@ test("large piped success and error JSON is complete, including retry_at", async
   assert.equal(success.status, 0);
   assert.equal(JSON.parse(success.stdout).search_status.summary.length, summary.length);
   for (const code of ["retry_beyond_deadline", "scheduled_batch_pending"]) {
-    const error = failure(await api.cli(["wait", route, "--json"]), 2, code);
-    assert.equal(error.error.retry_at, until);
-    if (code === "retry_beyond_deadline") assert.equal(error.last_status.search_status.summary.length, summary.length);
+    const pending = stillRunning(await api.cli(["wait", route, "--json"]), code);
+    assert.equal(pending.wait.retry_at, until);
+    if (code === "retry_beyond_deadline") assert.equal(pending.search_status.summary.length, summary.length);
   }
 });
 
 test("quiet retains final human output and errors, all includes queued models", async (t) => {
   const api = await replay(t, statusPath, [running, main, held]);
   const quiet = await api.cli(["wait", route, "--timeout", "1", "--quiet", "--all"]);
-  assert.equal(quiet.status, 2);
+  assert.equal(quiet.status, 0);
   assert.match(quiet.stdout, /Queued in the search/);
-  assert.match(quiet.stderr, /^Timed out/);
-  assert.doesNotMatch(quiet.stderr, /feedback|Waiting on/);
+  assert.match(quiet.stdout, /\nStill running: the search on example\/chat has no decision after 1s\. Run again: npx --yes benchrouter@latest evals wait example\/chat --timeout 45s\n$/);
+  assert.equal(quiet.stderr, "");
   const success = await api.cli(["wait", route, "--quiet"]);
   assert.equal(success.status, 0);
   assert.equal(success.stderr, "");

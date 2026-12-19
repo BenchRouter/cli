@@ -152,7 +152,7 @@ export async function runDatabricksConnect(ctx) {
       // A definite answer (binding closed or changed, setup or agent run failed) is never hidden.
       if (!error?.inconclusive || lastView.binding.state !== 'verified' || lastView.binding.agent_sp_application_id !== spId || lastView.binding.disconnect_requested_at) throw error;
       final = lastView;
-      note = 'The workspace is connected. Connect could not finish checking the agent run. Run benchrouter databricks status for the current result.';
+      note = 'The workspace is connected. Connect could not finish checking the agent run. Run npx --yes benchrouter@latest databricks status for the current result.';
     }
     const result = JSON.parse(clean(JSON.stringify({ ok: true, binding_id: connected.binding_id, account_id: connected.account_id, state: final.binding.state, agent_job_id: String(jobId), agent_sp_application_id: spId, job_owner: restricted ? 'connecting_admin' : 'agent', setup_items: final.setup_items.map(({ kind, target, state }) => ({ kind, target, state })), skipped, pending_steps, eval_grants, ...(note ? { note } : {}) })));
     return emit(ctx, result, () => renderDatabricksConnected(result));
@@ -291,7 +291,7 @@ function inconclusive(error) {
   return Object.assign(error, { inconclusive: true });
 }
 function connectTimeout() {
-  return inconclusive(new Error('Timed out waiting for the agent run, setup items, and workspace verification. Run benchrouter databricks status.'));
+  return inconclusive(new Error('Timed out waiting for the agent run, setup items, and workspace verification. Run npx --yes benchrouter@latest databricks status.'));
 }
 async function retryConnectRead(request, retryMs, signal = AbortSignal.timeout(180000)) {
   for (let attempt = 0; ; attempt++) {

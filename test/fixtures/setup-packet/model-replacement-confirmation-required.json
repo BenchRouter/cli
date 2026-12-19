@@ -3,7 +3,7 @@
     "message": "The exact incumbent is retired. Confirm one verified replacement before setup continues",
     "type": "benchrouter_error",
     "code": "model_replacement_confirmation_required",
-    "observed_incumbent": {
+    "observed_original_model": {
       "observed_model": "grok-4-1-fast-reasoning-latest",
       "provider_id": "xai",
       "provider_ref": "grok-4-1-fast-reasoning-latest"

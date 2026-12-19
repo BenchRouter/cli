@@ -13,7 +13,7 @@
       "quality_basis": null,
       "pending_baseline": null,
       "original_model": "google/gemini-3.8-flash",
-      "incumbent_lineage": {
+      "original_model_lineage": {
         "observed_model": "google/gemini-3.8-flash",
         "observed_provider_id": null,
         "observed_provider_ref": null,

@@ -26,7 +26,7 @@ async function replay(t, status = 200) {
   });
   await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => api.close(resolve)));
-  const args = ["keys", "create", "--yes", "--product-id", productId, "--account-token", "br_ctrl_recorded_fixture",
+  const args = ["keys", "create", "--yes", "--group-id", productId, "--account-token", "br_ctrl_recorded_fixture",
     "--api-url", `http://127.0.0.1:${api.address().port}`];
   const env = { ...process.env, npm_config_registry: "http://127.0.0.1:9" };
   return { root, args, requests, env };

@@ -403,7 +403,7 @@ test("admin request construction uses exact service paths", () => {
 test("mutating commands refuse JSON mode without --yes before building a request", async () => {
   const mutations = [
     ["keys", "revoke", "key_1"],
-    ["keys", "create", "--product-id", "prod_1"],
+    ["keys", "create", "--group-id", "prod_1"],
     ["routes", "archive", "app/chat"],
     ["routes", "unarchive", "rt_1"],
     ["evals", "run", "app/chat", "--model", "m/1"],
@@ -554,7 +554,7 @@ test("nested help answers every level without a token or a request", async () =>
   // `models show` is gone; the catalog command refuses arguments instead of printing the catalog.
   const modelsShow = await runCli(["models", "show", "app/chat", "m/1"]);
   assert.notEqual(modelsShow.status, 0);
-  assert.match(modelsShow.stderr, /benchrouter evals model <route-key> <model-id>/);
+  assert.match(modelsShow.stderr, /npx --yes benchrouter@latest evals model <route-key> <model-id>/);
 
 });
 

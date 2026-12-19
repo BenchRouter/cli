@@ -120,7 +120,7 @@ function validRuntimeEnv(env) {
 // Returns the index of the last BenchRouter step before customer setup (open) and of the runtime step (run).
 function stubBounds(steps) {
   const ids = stepIds(steps);
-  if (ids.has(LEGACY_INTERPRETER_ID) && !ids.has(PREPARE_ID)) throw new Error("is the workflow from before the BenchRouter eval action. Run benchrouter upgrade.");
+  if (ids.has(LEGACY_INTERPRETER_ID) && !ids.has(PREPARE_ID)) throw new Error("is the workflow from before the BenchRouter eval action. Run npx --yes benchrouter@latest upgrade.");
   const prepare = ids.get(PREPARE_ID);
   const run = ids.get(RUNTIME_ID);
   if (prepare !== 0 || run === undefined) throw new Error("requires the BenchRouter prepare step first, then customer setup, then the runtime step");
@@ -909,7 +909,7 @@ export function prepareLegacyRuntimeDeletions(outputDir) {
 // .benchrouter/ (gitignored), so the bootstrap's control root is the repository root.
 export function writeLocalRuntime(root) {
   if (!lstatSync(path.join(root, ".benchrouter"), { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error("Missing .benchrouter/. Run benchrouter init in this repository first.");
+    throw new Error("Missing .benchrouter/. Run npx --yes benchrouter@latest init in this repository first.");
   }
   const files = VENDOR_FILES.map(([filePath, source]) => [filePath, path.join(root, filePath), readFileSync(source)]);
   // Check both before writing either. Replace only BenchRouter's own copies: the vendored bytes, a
@@ -922,7 +922,7 @@ export function writeLocalRuntime(root) {
     if (content.equals(vendored)) continue;
     const text = content.toString("utf8");
     const ours = filePath === TRUST_PATH ? isLegacyRuntimeFile(filePath, text) && JSON.parse(text).pins.length === 0 : isLegacyRuntimeFile(filePath, text);
-    if (!ours) throw new Error(`${filePath} is not BenchRouter's copy, so local commands will not replace it. Run benchrouter upgrade, or move the file.`);
+    if (!ours) throw new Error(`${filePath} is not BenchRouter's copy, so local commands will not replace it. Run npx --yes benchrouter@latest upgrade, or move the file.`);
   }
   for (const [, target, vendored] of files) writeFileSync(target, vendored);
   return path.join(root, BOOTSTRAP_PATH);

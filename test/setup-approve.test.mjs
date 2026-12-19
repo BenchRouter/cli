@@ -34,13 +34,13 @@ test("setup approve shows an approval from its link, and approves a baseline aft
   const show = await runCli(["setup", "approve", "https://benchrouter.com/setup/authorize?approval=sac_demo", "--api-url", replay.url, ...token]);
   assert.equal(show.status, 0, show.stderr);
   assert.equal(show.stdout, [
-    "demo/app demo/chat: pending, expires 2026-10-30 12:00Z",
+    "demo/app demo/chat: pending, expires 2026-10-30 08:00 EDT",
     "Observed model: gpt-4o-mini-2024-07-18; catalog model openai/gpt-4o-mini",
     "Recommended baseline: openai/gpt-5.4-mini",
     "Alternatives:",
     "  openai/gpt-5.4-mini      successor  cheap  1.25x price  Same family, newer",
     "  google/gemini-3.8-flash  peer  balanced  Similar price and capabilities",
-    "Approve with: benchrouter setup approve sac_demo --model <model-id>",
+    "Approve with: npx --yes benchrouter@latest setup approve sac_demo --model <model-id>",
     ""
   ].join("\n"));
 

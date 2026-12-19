@@ -21,9 +21,9 @@ const summary = {
   archived_routes: [{ id: "rt_old", route_key: "app/old", repo_full_name: "demo/app", archived_at: "2026-10-02T00:00:00.000Z" }]
 };
 
-test("keys list --product-id lists only that group's keys", async (t) => {
+test("keys list --group-id lists only that group's keys", async (t) => {
   const replay = await startServer(t);
-  const json = await runCli(["keys", "list", "--product-id", "prod_demo_app", "--json", "--api-url", replay.url, ...token]);
+  const json = await runCli(["keys", "list", "--group-id", "prod_demo_app", "--json", "--api-url", replay.url, ...token]);
   assert.equal(json.status, 0, json.stderr);
   assert.deepEqual(JSON.parse(json.stdout).api_keys.map((entry) => entry.id), ["key_a", "key_b"]);
   const all = await runCli(["keys", "list", "--json", "--api-url", replay.url, ...token]);
