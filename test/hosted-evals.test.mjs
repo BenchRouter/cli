@@ -24,6 +24,7 @@ const currentId = "evv_0123456789abcdef0123456789abcdef";
 const previousId = "evv_abcdef0123456789abcdef0123456789";
 const newId = "evv_123456789abcdef0123456789abcdef0";
 const cardHash = "sha256:6c1f0e1d9a7b";
+const backgroundTesting = "After the first search, BenchRouter tests new models against this eval in the background and charges them to your balance.";
 const draftResponse = {
   ok: true,
   draft_id: "evd_ticket_labels",
@@ -35,7 +36,7 @@ const draftResponse = {
     "Cases: 2. Scorer: json_structure@1 (sha256:aa).",
     "Judge: none. Incumbent: openai/gpt-5.4-mini.",
     "Estimate: Up to about $0.4200 for the first search (2 cases x 12 models)",
-    "BenchRouter will keep testing new models against this eval and spend from your balance until it runs out.",
+    backgroundTesting,
     `Draft evd_ticket_labels, card ${cardHash}.`
   ].join("\n"),
   replayed: false
@@ -503,9 +504,13 @@ test("evals approve needs --yes in JSON mode, then posts the card hash for the d
   const approved = { ok: true, version_id: currentId, route_key: "ticket-labels/main", result_set_id: "erset_1", replayed: false };
   const replay = await startServer(t, { "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": approved });
   const args = ["evals", "approve", "evd_ticket_labels", "--card", cardHash, "--api-url", replay.url, ...token];
+  const plan = `Plan: Approve hosted eval: draft=evd_ticket_labels; ${backgroundTesting}`;
+  const prompt = await runCli(args);
+  assert.equal(prompt.stdout, `${plan}\n`);
 
   const refused = await runCli([...args, "--json"]);
   assert.notEqual(refused.status, 0);
+  assert.ok(JSON.parse(refused.stderr).error.message.startsWith(`${plan} Nothing was changed.`));
   assert.match(refused.stderr, /rerun with --yes to confirm/);
   assert.equal(replay.requests.length, 0);
 
@@ -550,6 +555,27 @@ test("evals approve says why the search did not start and prints the group ID", 
     ""
   ].join("\n"));
   assert.doesNotMatch(human.stdout, /null/);
+});
+
+test("evals approve prints the scheduled time only when there is no search summary", async (t) => {
+  const waiting = { reason: "scheduled_batch", until: "2026-12-19T19:20:00Z" };
+  const summary = "Waiting (scheduled batch, resumes in 4 min): 0 of 4 eligible";
+  const status = { search_status: { waiting, summary } };
+  const replay = await startServer(t, {
+    "POST /v1/hosted-evals/drafts/evd_ticket_labels/approve": {
+      ok: true, version_id: currentId, route_key: "ticket-labels/main", result_set_id: null
+    },
+    "GET /v1/hosted-evals/ticket-labels%2Fmain/status": status
+  });
+  const approve = () => runCli(["evals", "approve", "evd_ticket_labels", "--card", cardHash, "--yes", "--api-url", replay.url, ...token]);
+  const human = await approve();
+  assert.equal(human.status, 0, human.stderr);
+  assert.equal(human.stdout.split("\n")[1], `The search did not start yet: ${summary}`);
+
+  delete status.search_status.summary;
+  const fallback = await approve();
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.equal(fallback.stdout.split("\n")[1], "The search did not start yet: scheduled_batch until 2026-12-19 14:20 EST");
 });
 
 async function startServer(t, responses, status = 200) {

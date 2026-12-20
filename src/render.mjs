@@ -401,6 +401,7 @@ export function renderSetupSessionCreate(body) {
     ...(session.read_expires_at ? [`Read access expires: ${localMinute(session.read_expires_at)}`] : [])
   ]);
   process.stdout.write(`\nSetup key ${body.setup_key_prefix}… saved in private local config for this repository. Init will use it automatically.\n`);
+  if (body.linked_group?.message) process.stdout.write(`\n${body.linked_group.message}\n`);
   if (body.command) {
     process.stdout.write("\nRun from the repository root after filling in the placeholders:\n");
     process.stdout.write(`${body.command}\n`);
@@ -907,8 +908,12 @@ export function renderEvalsApprove(body, searchStatus = null) {
     out.push(`The search started (result set ${body.result_set_id}).`);
   } else if (searchStatus?.summary || searchStatus?.waiting?.reason) {
     // A wait prints as the server words it (its summary and next steps), else its raw code.
-    const until = searchStatus.waiting?.until ? ` until ${localMinute(searchStatus.waiting.until)}` : "";
-    out.push(`The search did not start yet: ${searchStatus.summary || searchStatus.waiting.reason}${until}`);
+    let reason = searchStatus.summary;
+    if (!reason) {
+      const { reason: code, until } = searchStatus.waiting;
+      reason = until ? `${code} until ${localMinute(until)}` : code;
+    }
+    out.push(`The search did not start yet: ${reason}`);
     for (const step of Array.isArray(searchStatus.next) ? searchStatus.next : []) out.push(`  ${step.at ? `${localMinute(step.at)}  ` : ""}${step.text}`);
   } else {
     out.push(`The search did not start yet. To see why, run: ${cliCommand(`evals status ${route}`)}`);

@@ -89,6 +89,7 @@ test("setup create looks up both ids from --repo, ignoring case and taking the f
   assert.equal(result.status, 0, result.stderr);
   assertNoKey(result);
   const output = JSON.parse(result.stdout);
+  assert.equal("linked_group" in output, false);
   assert.equal(output.setup_session.repo_full_name, "example/app");
   assert.ok(setupCode.startsWith(output.setup_key_prefix) && output.setup_key_prefix.length < setupCode.length);
   assert.ok(!output.command.includes("--setup-key"));
@@ -98,6 +99,29 @@ test("setup create looks up both ids from --repo, ignoring case and taking the f
   assert.doesNotMatch(result.stdout + result.stderr, /@benchrouter\/cli/);
   assert.deepEqual(api.requests.map((request) => `${request.method} ${request.url}`), ["GET /v1/setup/repos", "POST /v1/setup/sessions"]);
   assert.deepEqual(api.requests[1].body, { repository_id: "901", repo_full_name: "example/app", installation_id: 77, intent: "new_route" });
+});
+
+test("setup create preserves the linked group in JSON and prints its message without exposing the key", async (t) => {
+  const group = { group_id: "prod_app", short_name: "app", message: "Linked group app to example/app." };
+  const session = { ...createBody, linked_group: { ...group, setup_code: setupCode } };
+  const api = await server(t, { session });
+  const args = ["setup", "create", "--repo", "example/app", "--yes", "--api-url", api.url, "--account-token", "br_ctrl_recorded_fixture"];
+  const json = await runCli(t, [...args, "--json"]);
+  assert.equal(json.status, 0, json.stderr);
+  assertNoKey(json);
+  assert.deepEqual(JSON.parse(json.stdout).linked_group, group);
+
+  const human = await runCli(t, args);
+  assert.equal(human.status, 0, human.stderr);
+  assertNoKey(human);
+  assert.ok(human.stdout.split("\n").includes(group.message));
+
+  session.linked_group.message += ` ${setupCode}`;
+  const redacted = await runCli(t, [...args, "--json"]);
+  assert.equal(redacted.status, 0, redacted.stderr);
+  assertNoKey(redacted);
+  const output = JSON.parse(redacted.stdout);
+  assert.equal(output.linked_group.message, `${group.message} ${output.setup_key_prefix}…`);
 });
 
 test("setup create waits for the repository before creating a session", { timeout: 12000 }, async (t) => {

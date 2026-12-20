@@ -18,7 +18,7 @@ import {
 } from "./control-helpers.mjs";
 import { apiRequest, ApiError, defaultApiUrl } from "./http.mjs";
 import * as render from "./render.mjs";
-import { resolveControlUsageName } from "./usage-text.mjs";
+import { BACKGROUND_TESTING_SENTENCE, resolveControlUsageName } from "./usage-text.mjs";
 import { runLogin } from "./login.mjs";
 import { runDatabricksConnect } from "./databricks-connect.mjs";
 import { runDatabricksCommand } from "./databricks-commands.mjs";
@@ -354,7 +354,7 @@ async function runSetup(ctx) {
       ctx,
       customerPaths.setupSessionCreate({ repositoryId, repoFullName, installationId, intent })
     );
-    const { setup_session: session, setup_code: key } = body;
+    const { setup_session: session, setup_code: key, linked_group: group } = body;
     const { apiUrl } = accountClient(ctx);
     if (!Number.isFinite(Date.parse(session?.setup_expires_at))) {
       ctx.fail("BenchRouter returned a setup session without a valid expiry.");
@@ -379,6 +379,13 @@ async function runSetup(ctx) {
       command: setupInstructions(body.command, key, apiUrl),
       prompt: setupInstructions(body.prompt, key, apiUrl)
     };
+    if (group) {
+      payload.linked_group = {
+        group_id: redactIssuedSetupKey(group.group_id, key),
+        short_name: redactIssuedSetupKey(group.short_name, key),
+        message: redactIssuedSetupKey(group.message, key)
+      };
+    }
     return emit(ctx, payload, () => render.renderSetupSessionCreate(payload));
   }
   if (sub === "session") {
@@ -783,7 +790,7 @@ async function runEvals(ctx) {
     // EVAL-016: approval starts a search that spends from the balance, so it asks first.
     await requireMutationConfirmation(ctx, render.mutationSummary(
       "Approve hosted eval",
-      `draft=${draftId}; BenchRouter will keep testing new models against this eval and spend from your balance until it runs out`
+      `draft=${draftId}; ${BACKGROUND_TESTING_SENTENCE}`
     ));
     const body = await accountRequest(ctx, customerPaths.evalsApprove(draftId, cardHash));
     if (ctx.args.json) return render.printJson(body);

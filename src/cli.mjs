@@ -922,9 +922,6 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
     if (errorCode === "setup_code_expired" || errorCode === "setup_scope_expired") {
       fail(`Setup access expired. Refresh it at ${recoveryUrl} and run init again.`);
     }
-    if (isUnsupportedOriginalModel(response.status, error)) {
-      fail(unsupportedOriginalModelMessage(primary.original_model));
-    }
     if (errorCode === "model_replacement_confirmation_required") {
       fail(modelReplacementMessage(error, matchingReplacementRouteSpec(error, routeSpecs)));
     }
@@ -1479,20 +1476,6 @@ function validateCasesForDoctor(casesPath, relPath, failures) {
   if (realCases.length === 0) {
     failures.push(`${relPath} has no runnable cases yet — add declared cases (test-derived/authored) or run the capture step (captured) before opening the PR`);
   }
-}
-
-function isUnsupportedOriginalModel(status, error) {
-  if (status !== 400 || !error || typeof error !== "object") {
-    return false;
-  }
-  return error.code === "model_not_allowed" && String(error.message ?? "").includes("route.original_model");
-}
-
-function unsupportedOriginalModelMessage(modelId) {
-  return `BenchRouter did not accept the original model: ${modelId}
-Do not substitute another model. Confirm the exact model ID.
-For a direct provider, also pass --provider-id and --provider-ref.
-List catalog IDs with: npx --yes benchrouter@latest models`;
 }
 
 function modelReplacementMessage(error, routeSpec) {

@@ -174,7 +174,7 @@ export async function savePendingLogin(pending) {
   return target;
 }
 
-/** The saved pending approval for this API URL, or null when there is none or it is unreadable. */
+/** The saved pending approval for this API origin, or null when there is none or it is unreadable. */
 export function readPendingLogin(apiUrl) {
   const target = pendingLoginPath();
   if (!existsSync(target)) return null;
@@ -187,7 +187,11 @@ export function readPendingLogin(apiUrl) {
   }
   const fields = ["api_url", "transaction_id", "authorize_url", "expires_at", "nonce", "code_verifier"];
   if (!parsed || fields.some((field) => typeof parsed[field] !== "string" || parsed[field] === "")) return null;
-  return parsed.api_url === apiUrl ? parsed : null;
+  try {
+    return apiOrigin(parsed.api_url) === apiOrigin(apiUrl) ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export function clearPendingLogin() {

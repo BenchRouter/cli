@@ -46,6 +46,11 @@ export async function runSetupStart(ctx) {
   }
 }
 
+function formatAccountName({ displayName, slug, id }) {
+  const name = displayName ?? slug ?? id ?? "your account";
+  return slug && slug !== name ? `${name} (${slug})` : name;
+}
+
 /** The saved login's account name, or null with no login (or a saved login the server no longer accepts). */
 async function signedInAccount(ctx, apiUrl) {
   let credential;
@@ -60,8 +65,7 @@ async function signedInAccount(ctx, apiUrl) {
   try {
     const self = await apiRequest({ apiUrl, token: credential.token, ...customerPaths.accountSelf(), label: "login check" });
     const account = self?.account ?? {};
-    const name = account.display_name ?? account.slug ?? account.id ?? "your account";
-    return account.slug && account.slug !== name ? `${name} (${account.slug})` : name;
+    return formatAccountName({ displayName: account.display_name, slug: account.slug, id: account.id });
   } catch (error) {
     // An expired or revoked saved login starts a new approval; an explicit token is the caller's to fix.
     if (credential.source === "config" && error instanceof ApiError && (error.status === 401 || error.status === 403)) return null;
@@ -83,7 +87,9 @@ async function finishOrStartApproval(ctx, apiUrl) {
     }
     if (status === "approved") {
       const exchange = await exchangePending(apiUrl, pending);
-      if (exchange) return `${exchange.displayName} (${exchange.accountSlug})`;
+      if (exchange) {
+        return formatAccountName({ displayName: exchange.displayName, slug: exchange.accountSlug, id: exchange.accountId });
+      }
     }
   }
   const authorization = await startAuthorization(apiUrl, { tokenName: "CLI login", ttlDays: SETUP_LOGIN_TTL_DAYS });

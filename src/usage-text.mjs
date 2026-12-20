@@ -1,3 +1,6 @@
+export const BACKGROUND_TESTING_SENTENCE =
+  "After the first search, BenchRouter tests new models against this eval in the background and charges them to your balance.";
+
 const ACCOUNT_FLAGS = `  --account-token br_ctrl_...  Defaults to BENCHROUTER_ACCOUNT_TOKEN, then private local config.
   --api-url <url>              Defaults to https://api.benchrouter.com.
   --json                       Print machine-readable JSON.
@@ -836,8 +839,7 @@ ${ACCOUNT_FLAGS}`,
 
 Approves a draft with the card hash that evals draft printed. Approval stores the
 eval version, creates the route on the first approval and starts the first search.
-BenchRouter then keeps testing new models against the eval and spends from your
-balance until it runs out.
+${BACKGROUND_TESTING_SENTENCE}
 
 Options:
   --card <hash>
