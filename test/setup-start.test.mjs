@@ -8,6 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { readPendingLogin, savePendingLogin } from "../src/config.mjs";
 
 // SETUP-001 / AUTH-006: bare `setup` never waits for the browser. The local server answers with the
 // shapes of the server's src/cli-authorizations.ts (create 201, status, exchange, 404/410 refusals)
@@ -17,7 +18,7 @@ const cliPath = path.resolve(testDir, "../bin/benchrouter.mjs");
 const controlToken = "br_ctrl_live_setup_contract";
 const guideText = "BenchRouter finds the best model for each LLM call in your app.\nNext: run `benchrouter guide fast-eval`.\n";
 
-async function authServer(t) {
+async function authServer(t, account = { id: "acct_setup", slug: "setup-co", display_name: "Setup Co" }) {
   const state = { status: "pending", created: [], statusCalls: 0, exchanges: 0, guideStages: [], challenges: new Map() };
   const server = createServer(async (request, response) => {
     const chunks = [];
@@ -60,13 +61,13 @@ async function authServer(t) {
       state.status = "exchanged";
       return send(200, {
         ok: true,
-        account: { id: "acct_setup", slug: "setup-co", display_name: "Setup Co" },
+        account,
         control_token: { id: "act_setup", token: controlToken, prefix: "br_ctrl_live", expires_at: new Date(Date.now() + 90 * 86_400_000).toISOString() }
       });
     }
     if (request.method === "GET" && url.pathname === "/v1/account/control/me") {
       if (request.headers.authorization !== `Bearer ${controlToken}`) return send(401, { error: { message: "Invalid account token", code: "unauthorized" } });
-      return send(200, { ok: true, account: { id: "acct_setup", slug: "setup-co", display_name: "Setup Co" } });
+      return send(200, { ok: true, account });
     }
     if (request.method === "GET" && url.pathname === "/v1/agent-guide") {
       state.guideStages.push(url.searchParams.get("stage"));
@@ -119,6 +120,40 @@ test("setup prints the approval link and exits, shows it again while pending, th
   assert.equal(again.status, 0, again.stderr);
   assert.equal(again.stdout, done.stdout);
   assert.deepEqual(server.state.created, ["cliauth_setup_1"]);
+});
+
+test("setup prints a matching display name and slug once on approval and on later runs", async (t) => {
+  const configDir = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-"));
+  t.after(() => rm(configDir, { recursive: true, force: true }));
+  const server = await authServer(t, { id: "acct_setup", slug: "nav", display_name: "nav" });
+  const setup = () => runCli(["setup", "--no-open", "--api-url", server.url], { BENCHROUTER_CONFIG_DIR: configDir });
+  assert.equal((await setup()).status, 0);
+  server.state.status = "approved";
+  const done = await setup();
+  assert.equal(done.status, 0, done.stderr);
+  assert.equal(done.stdout, `Signed in to nav.\n\n${guideText}`);
+  assert.equal((await setup()).stdout, done.stdout);
+});
+
+test("pending login matches the normalized API origin and ignores invalid saved URLs", async (t) => {
+  const configDir = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-"));
+  const previous = process.env.BENCHROUTER_CONFIG_DIR;
+  process.env.BENCHROUTER_CONFIG_DIR = configDir;
+  t.after(() => {
+    if (previous === undefined) delete process.env.BENCHROUTER_CONFIG_DIR;
+    else process.env.BENCHROUTER_CONFIG_DIR = previous;
+    return rm(configDir, { recursive: true, force: true });
+  });
+  const pending = {
+    api_url: "https://api.benchrouter.com", transaction_id: "cliauth_setup_1",
+    authorize_url: "https://example.com/authorize", expires_at: new Date(Date.now() + 60_000).toISOString(),
+    nonce: "nonce", code_verifier: "verifier"
+  };
+  await savePendingLogin(pending);
+  assert.equal(readPendingLogin("https://API.BENCHROUTER.COM:443")?.transaction_id, pending.transaction_id);
+  assert.equal(readPendingLogin("https://api.benchrouter.com:8443"), null);
+  await savePendingLogin({ ...pending, api_url: "invalid URL" });
+  assert.equal(readPendingLogin(pending.api_url), null);
 });
 
 test("setup starts a new approval when the saved one expired or the server no longer has it", async (t) => {

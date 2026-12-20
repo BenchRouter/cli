@@ -115,7 +115,8 @@ export async function requireMutationConfirmation(ctx, summary) {
   const yes = Boolean(ctx.args.yes);
   if (yes) return;
   if (json) {
-    ctx.fail(`Plan: ${summary}. Nothing was changed. JSON mode cannot prompt; rerun with --yes to confirm.`, "confirmation_required");
+    const plan = summary.endsWith(".") ? summary : `${summary}.`;
+    ctx.fail(`Plan: ${plan} Nothing was changed. JSON mode cannot prompt; rerun with --yes to confirm.`, "confirmation_required");
   }
   process.stdout.write(`Plan: ${summary}\n`);
   const confirmed = await ctx.confirmPrompt("Continue? [y/N] ");
