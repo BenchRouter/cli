@@ -805,7 +805,7 @@ function prepareGitignore(outputDir, create = false) {
 }
 
 // Reserve the ignored path before minting a key that the server can only return once.
-export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExisting = false } = {}) {
+export async function withRuntimeKeyFile(outputDir, mint) {
   await preflightFileApplication(outputDir, [{ path: GITIGNORE_PATH }]);
   const context = await applicationRoot(outputDir);
   const target = await ensureDestinationParent(context, RUNTIME_KEY_PATH);
@@ -813,12 +813,6 @@ export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExi
   try { descriptor = openSync(target, "wx", 0o600); }
   catch (error) {
     if (error.code !== "EEXIST") throw error;
-    if (allowExisting) {
-      await applyFiles();
-      return mint(() => {
-        throw new Error(`BenchRouter issued a new API key while ${RUNTIME_KEY_PATH} was occupied. The existing file was kept. Check the Keys page for the new key before retrying.`);
-      });
-    }
     const existing = lstatSync(target, { throwIfNoEntry: false });
     if (!existing?.isFile()) throw new Error(`${RUNTIME_KEY_PATH} must be a regular file.`);
     if (existing.size === 0) throw new Error(`${RUNTIME_KEY_PATH} is reserved by a key creation attempt. If that command has stopped, delete the empty file and check the Keys page before retrying.`);
@@ -844,12 +838,8 @@ export async function withRuntimeKeyFile(outputDir, mint, { applyFiles, allowExi
   process.once("SIGTERM", terminate);
   try {
     if (gitTracks(outputDir, RUNTIME_KEY_PATH)) throw new Error(`Remove ${RUNTIME_KEY_PATH} from Git before creating an API key.`);
-    if (applyFiles) {
-      await applyFiles();
-    } else {
-      const ignore = prepareGitignore(outputDir, true);
-      if (ignore.length > 0) await (await stageFileApplication({ outputDir, files: ignore })).commit();
-    }
+    const ignore = prepareGitignore(outputDir, true);
+    if (ignore.length > 0) await (await stageFileApplication({ outputDir, files: ignore })).commit();
     const inGit = spawnSync("git", ["-C", outputDir, "rev-parse", "--is-inside-work-tree"], { encoding: "utf8" }).stdout?.trim() === "true";
     if (inGit && spawnSync("git", ["-C", outputDir, "check-ignore", "-q", "--", RUNTIME_KEY_PATH], { stdio: "ignore" }).status !== 0) {
       throw new Error(`Add /${path.basename(RUNTIME_KEY_PATH)} to ${GITIGNORE_PATH} before creating an API key.`);

@@ -39,7 +39,11 @@ function adminTokenPath() {
   return path.join(benchRouterConfigDir(), "admin.json");
 }
 
-export async function saveRepoToken(repoFullName, token, { apiUrl = DEFAULT_API_URL, pendingInitUntil } = {}) {
+function loginDigest(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+export async function saveRepoToken(repoFullName, token, { apiUrl = DEFAULT_API_URL, pendingInitUntil, loginToken, intent } = {}) {
   assertRepoToken(token);
   const normalizedRepo = normalizeRepoFullName(repoFullName);
   const target = repoTokenPath(normalizedRepo);
@@ -50,6 +54,8 @@ export async function saveRepoToken(repoFullName, token, { apiUrl = DEFAULT_API_
     token,
     api_url: apiUrl,
     pending_init_until: pendingInitUntil,
+    login_digest: loginToken && loginDigest(loginToken),
+    intent,
     saved_at: new Date().toISOString()
   });
   return target;
@@ -62,6 +68,19 @@ export function resolveRepoToken(repoFullName, explicitToken, apiUrl = DEFAULT_A
     assertRepoToken(candidate);
     return { token: candidate, source: explicitToken ? "argument" : "environment" };
   }
+  return savedRepoToken(repoFullName, apiUrl);
+}
+
+// SETUP-001: replacement approvals belong to the session that requested them.
+// Resume only for the same login, API, repository and setup intent.
+export function pendingGitHubSetup(repoFullName, apiUrl, loginToken, intent) {
+  const saved = savedRepoToken(repoFullName, apiUrl);
+  if (!(Date.parse(saved?.pendingInitUntil) > Date.now()) || saved.intent !== intent) return null;
+  if (saved.loginDigest !== loginDigest(loginToken)) return null;
+  return { token: saved.token, kind: "setup", source: "config" };
+}
+
+function savedRepoToken(repoFullName, apiUrl) {
   const normalizedRepo = normalizeRepoFullName(repoFullName);
   const target = repoTokenPath(normalizedRepo);
   if (!existsSync(target)) {
@@ -78,7 +97,7 @@ export function resolveRepoToken(repoFullName, explicitToken, apiUrl = DEFAULT_A
     token: parsed.token,
     source: "config",
     path: target,
-    ...(pendingInit ? { pendingInitUntil: parsed.pending_init_until } : {})
+    ...(pendingInit ? { pendingInitUntil: parsed.pending_init_until, loginDigest: parsed.login_digest, intent: parsed.intent } : {})
   };
 }
 
@@ -96,7 +115,7 @@ function apiOrigin(apiUrl) {
  * login (br_ctrl_) serves every repository the person can see, so no setup key is needed after
  * `benchrouter login`. Order: --setup-key, --account-token, BENCHROUTER_SETUP_KEY, then
  * BENCHROUTER_ACCOUNT_TOKEN or the saved login, then a setup key `init --save-token` saved.
- * For init, an unexpired key saved by setup create takes priority over an implicit login.
+ * Only a pending session from the same login can override that login during init.
  * Runtime keys are never accepted. Returns null when nothing is available.
  */
 export function resolveRepoCredential(repoFullName, { setupKey, accountToken, apiUrl, forInit = false } = {}) {
@@ -118,6 +137,10 @@ export function resolveRepoCredential(repoFullName, { setupKey, accountToken, ap
   } catch (error) {
     if (!account) throw error;
   }
+  if (forInit && saved?.pendingInitUntil && (!account || saved.loginDigest !== loginDigest(account.token))) {
+    if (mismatch) throw mismatch;
+    return account ? { ...account, kind: "account" } : null;
+  }
   if (account && !(Date.parse(saved?.pendingInitUntil) > Date.now())) return { ...account, kind: "account" };
   if (!saved && mismatch) throw mismatch;
   return saved ? { ...saved, kind: "setup" } : null;
@@ -129,7 +152,7 @@ function setupCompletionPath(tokenPath, token) {
 }
 
 export function completeRepoSetup(repoFullName, token, apiUrl) {
-  const saved = resolveRepoToken(repoFullName, undefined, apiUrl);
+  const saved = savedRepoToken(repoFullName, apiUrl);
   if (saved?.token === token && saved.pendingInitUntil) {
     // Another process can publish a new setup key while init is running.
     // Mark this key complete without replacing the current credential file.
@@ -286,10 +309,6 @@ const SETUP_KEY_PREFIX = "br_setup_";
 const SETUP_KEY_SUFFIX_LENGTH = 32;
 const SETUP_KEY_CHARACTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
 
-export function setupKeyPrefix(key) {
-  return key.slice(0, SETUP_KEY_PREFIX.length + Math.max(0, Math.min(4, key.length - SETUP_KEY_PREFIX.length - 8)));
-}
-
 export function redactSetupKeys(text) {
   if (typeof text !== "string") return undefined;
   let start = text.indexOf(SETUP_KEY_PREFIX);
@@ -297,7 +316,7 @@ export function redactSetupKeys(text) {
     let end = start + SETUP_KEY_PREFIX.length;
     while (end < text.length && SETUP_KEY_CHARACTERS.includes(text[end])) end += 1;
     if (end >= start + SETUP_KEY_PREFIX.length + SETUP_KEY_SUFFIX_LENGTH) {
-      const redacted = setupKeyPrefix(text.slice(start, end)) + "…";
+      const redacted = "[redacted]";
       text = text.slice(0, start) + redacted + text.slice(end);
       end = start + redacted.length;
     }
@@ -309,7 +328,7 @@ export function redactSetupKeys(text) {
 function assertRepoToken(token) {
   if (typeof token !== "string" || !token.startsWith(SETUP_KEY_PREFIX) || token.length === SETUP_KEY_PREFIX.length ||
       !Array.from(token).every((character) => SETUP_KEY_CHARACTERS.includes(character))) {
-    throw new Error("Repo read access requires a br_setup_ token.");
+    throw new Error("Invalid repository session. Run benchrouter setup.");
   }
 }
 

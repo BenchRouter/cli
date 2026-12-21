@@ -146,7 +146,7 @@ test("repo reads give actionable errors for missing and invalid access", async (
   assert.equal(missing.status, 1);
   assert.equal(
     missing.stderr,
-    "Not signed in. Run `npx --yes benchrouter@latest setup`, then rerun this command. (A repository setup key also works: --setup-key or BENCHROUTER_SETUP_KEY.)\n" +
+    "Not signed in. Run `npx --yes benchrouter@latest setup`, then rerun this command.\n" +
       "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(replay.requests.length, 0);
@@ -155,7 +155,7 @@ test("repo reads give actionable errors for missing and invalid access", async (
   assert.equal(invalid.status, 1);
   assert.equal(
     invalid.stderr,
-    "BenchRouter repo access expired or is invalid. Open https://benchrouter.com/cli to create a new repo token.\n" +
+    "BenchRouter repo access expired or is invalid. Run benchrouter setup to sign in again.\n" +
       "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(replay.requests.length, 1);

@@ -43,9 +43,9 @@ export async function runFeedback(ctx) {
     }
   } catch (error) {
     if (error instanceof SavedLoginOriginMismatch) return ctx.fail(error.message, "auth_required");
-    return ctx.fail(`Feedback requires an account login or a repository setup key. Run \`${LOGIN_COMMAND}\` or supply --setup-key.`, "auth_required");
+    return ctx.fail(`Sign in to send feedback. Run \`${LOGIN_COMMAND}\`.`, "auth_required");
   }
-  if (!credential) return ctx.fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, or supply a repository setup key with --setup-key.`, "auth_required");
+  if (!credential) return ctx.fail(`Not signed in. Run \`${LOGIN_COMMAND}\`.`, "auth_required");
   try {
     const result = await apiRequest({
       apiUrl, token: credential.token,
@@ -61,7 +61,7 @@ export async function runFeedback(ctx) {
     if (!(error instanceof ApiError)) return ctx.fail("BenchRouter feedback request failed. Retry in a minute.", "feedback_request_failed");
     const { status, code } = error;
     if (code === "read_token_invalid" || code === "read_scope_expired") {
-      return ctx.fail(`The repository setup key is invalid or expired. Run \`${LOGIN_COMMAND}\` or supply a current --setup-key.`, code);
+      return ctx.fail(`Repository access is invalid or expired. Run \`${LOGIN_COMMAND}\`.`, code);
     }
     if (status === 400) {
       const field = error.body?.error?.field;

@@ -217,7 +217,7 @@ for (const [label, source, problem] of badYaml) {
   });
 }
 
-test("a login-only init on a repository with no group names the setup-key command", { timeout: 4900 }, async (t) => {
+test("a login-only init on a repository with no group directs the agent to setup github", { timeout: 4900 }, async (t) => {
   const root = await tempRepo(t, {});
   // The service's refusal for a login on a repository with no group (handleCreateSetupPacketForActor).
   const server = await startServer(t, () => ({ status: 404, body: { error: {
@@ -227,5 +227,5 @@ test("a login-only init on a repository with no group names the setup-key comman
   const result = await runCli([...args, "--repo", "example/app"], root, { BENCHROUTER_ACCOUNT_TOKEN: "br_ctrl_fixture" });
   assert.equal(result.status, 1);
   assert.ok(result.stderr.startsWith("repo_not_found: example/app has no BenchRouter group yet"), result.stderr);
-  assert.ok(result.stderr.includes("  npx --yes benchrouter@latest setup create --repo example/app --yes\n"), result.stderr);
+  assert.ok(result.stderr.includes("npx --yes benchrouter@latest setup github --repo example/app --yes"), result.stderr);
 });

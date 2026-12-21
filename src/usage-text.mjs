@@ -106,12 +106,12 @@ ${DATABRICKS_EXITS}`;
 
 const CONTROL_USAGE = {
   feedback: `Usage:
-  benchrouter feedback [--kind question|doc_gap|bug|other] [--route <route-key>] [--command <text>] [--error-code <code>] [--repo owner/repo] [--setup-key br_setup_...] [--json] "<message>"
+  benchrouter feedback [--kind question|doc_gap|bug|other] [--route <route-key>] [--command <text>] [--error-code <code>] [--repo owner/repo] [--json] "<message>"
 
 Report a question, documentation gap, or bug. The message must have 1 to 8000 characters.
 Kind defaults to other. Command context is limited to 500 characters.
 Repository context defaults to the detected GitHub remote. CLI and kit versions are added when available.
-Prefers your account login, then --setup-key, BENCHROUTER_SETUP_KEY, or the saved repository key.
+Prefers your account login, then saved repository access.
 ${ACCOUNT_FLAGS}`,
   databricks: `${DATABRICKS_CONNECT_USAGE}\n${DATABRICKS_STATUS_USAGE}\n${DATABRICKS_EVAL_USAGE}\n${DATABRICKS_DISCONNECT_USAGE}`,
   "databricks status": DATABRICKS_STATUS_USAGE,
@@ -396,6 +396,7 @@ Options:
 ${ACCOUNT_FLAGS}`,
   setup: `Usage:
   npx --yes benchrouter@latest setup
+  benchrouter setup github [route options]
   benchrouter setup status [--repo owner/repo]
   benchrouter setup create [--repo owner/repo] [--intent initial|new_route]
   benchrouter setup session show <session-id>
@@ -406,7 +407,8 @@ Without a login it prints an approval link and exits; show the link to the user,
 setup again after the user approves. The second run finishes the sign-in. With a login it
 prints the guide for the first step. Run it as many times as you need.
 
-create saves a setup key for one repository in private local config.
+github prepares a repository and runs init with the supplied route flags. See init --help.
+create saves repository access in private local config.
 
 Options:
   --no-open                    Print the approval link without opening a browser.
@@ -430,8 +432,7 @@ ${ACCOUNT_FLAGS}`,
   "setup create": `Usage:
   benchrouter setup create [--repo owner/repo] [--intent initial|new_route]
 
-Saves the setup key in private local config for this repository and prints its
-prefix and an init command. Run init from the repository root. The CLI gets the
+Saves repository access privately. Run init from the repository root. The CLI gets the
 repository and installation IDs from your synced GitHub access (\`benchrouter repos list\`). When the
 repository is missing, open the printed installer. The CLI checks every 5
 seconds for up to 10 minutes and continues when access appears.
@@ -439,7 +440,7 @@ seconds for up to 10 minutes and continues when access appears.
 To add a route to a repository that already has BenchRouter, use
 --intent new_route, then rerun init with the new route's
 --route, --name and --original-model. init keeps the existing routes. After
-\`benchrouter login\`, init needs no setup key.
+\`benchrouter login\`, init uses your login.
 
 Options:
   --repo owner/repo            Defaults to the current git remote.
