@@ -390,25 +390,13 @@ function formatReportedBoolean(value) {
   return "unknown";
 }
 
-/** Render the locally saved setup session using only the public key prefix. */
+/** The CLI keeps the repository credential in private config. */
 export function renderSetupSessionCreate(body) {
-  const session = body.setup_session ?? {};
   printLines([
-    `Setup session ${session.id ?? "unknown"} for ${session.repo_full_name ?? "unknown repo"}`,
-    `Status: ${session.status ?? "unknown"}`,
-    ...(session.installation_id != null ? [`Installation: ${session.installation_id}`] : []),
-    ...(session.setup_expires_at ? [`Setup code expires: ${localMinute(session.setup_expires_at)}`] : []),
-    ...(session.read_expires_at ? [`Read access expires: ${localMinute(session.read_expires_at)}`] : [])
+    `Repository access saved in private local config for ${body.setup_session.repo_full_name}.`,
+    ...(body.linked_group ? [body.linked_group.message] : []),
+    "Run init from the repository root."
   ]);
-  process.stdout.write(`\nSetup key ${body.setup_key_prefix}… saved in private local config for this repository. Init will use it automatically.\n`);
-  if (body.linked_group?.message) process.stdout.write(`\n${body.linked_group.message}\n`);
-  if (body.command) {
-    process.stdout.write("\nRun from the repository root after filling in the placeholders:\n");
-    process.stdout.write(`${body.command}\n`);
-  }
-  if (body.prompt) {
-    process.stdout.write("\nThe server also returned an agent prompt. Use --json to read it.\n");
-  }
 }
 
 /** GET /v1/setup/sessions/:id returns { ok, setup_session: row }. */

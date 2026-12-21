@@ -91,11 +91,8 @@ test("setup create looks up both ids from --repo, ignoring case and taking the f
   const output = JSON.parse(result.stdout);
   assert.equal("linked_group" in output, false);
   assert.equal(output.setup_session.repo_full_name, "example/app");
-  assert.ok(setupCode.startsWith(output.setup_key_prefix) && output.setup_key_prefix.length < setupCode.length);
-  assert.ok(!output.command.includes("--setup-key"));
-  assert.ok(output.command.includes(`--api-url ${api.url}`));
-  assert.ok(!output.prompt.includes("--setup-key"));
-  assert.ok(output.prompt.includes(`--api-url ${api.url}`));
+  for (const field of ["setup_key_prefix", "command", "prompt"]) assert.equal(field in output, false);
+  assert.doesNotMatch(result.stdout, /br_setup_/);
   assert.doesNotMatch(result.stdout + result.stderr, /@benchrouter\/cli/);
   assert.deepEqual(api.requests.map((request) => `${request.method} ${request.url}`), ["GET /v1/setup/repos", "POST /v1/setup/sessions"]);
   assert.deepEqual(api.requests[1].body, { repository_id: "901", repo_full_name: "example/app", installation_id: 77, intent: "new_route" });
@@ -121,7 +118,7 @@ test("setup create preserves the linked group in JSON and prints its message wit
   assert.equal(redacted.status, 0, redacted.stderr);
   assertNoKey(redacted);
   const output = JSON.parse(redacted.stdout);
-  assert.equal(output.linked_group.message, `${group.message} ${output.setup_key_prefix}…`);
+  assert.equal(output.linked_group.message, `${group.message} [redacted]`);
 });
 
 test("setup create waits for the repository before creating a session", { timeout: 12000 }, async (t) => {
@@ -196,4 +193,24 @@ test("init uses the setup create key for that repository with a login present an
   assert.deepEqual(differentApi.requests, []);
   const unauthenticated = await runCli(t, [...init, "--repo", "example/another"], config);
   assert.ok(unauthenticated.stderr.includes("Not signed in"));
+});
+
+test("setup github uses private repository access for the init preview", { timeout: 4900 }, async (t) => {
+  const api = await server(t);
+  const config = await isolatedConfig(t);
+  const command = ["setup", "github", "--repo", "example/app", "--route", "app/chat",
+    "--name", "Chat", "--original-model", "openai/gpt-4o-mini", "--yes", "--api-url", api.url,
+    "--account-token", "br_ctrl_recorded_fixture"];
+  const result = await runCli(t, command, config);
+  assertNoKey(result);
+  assert.deepEqual(api.requests.map(r => r.url), ["/v1/setup/repos", "/v1/setup/sessions", "/v1/control/setup-packet"]);
+  assert.equal(api.requests[2].authorization, `Bearer ${setupCode}`);
+  assert.equal(api.requests[2].body.dry_run, true);
+  assert.equal(result.status, 1);
+  const retry = await runCli(t, command, config);
+  assertNoKey(retry);
+  assert.equal(api.requests.length, 4);
+  assert.equal(api.requests[3].authorization, `Bearer ${setupCode}`);
+  await runCli(t, [...command.slice(0, -1), "br_ctrl_other_fixture"], config);
+  assert.equal(api.requests.filter(r => r.url === "/v1/setup/sessions").length, 2);
 });

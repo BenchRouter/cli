@@ -142,7 +142,7 @@ for (const status of [400, 401, 403, 413, 503]) {
     assert.equal(result.status, status === 503 ? 0 : 1, result.stderr);
     const output = result.stdout + result.stderr;
     if (status === 401 || status === 403) {
-      assert.ok(output.includes("doctor failed: manifest check: this credential cannot check this repo; run `npx --yes benchrouter@latest setup` or use the repo's setup key"));
+      assert.ok(output.includes("doctor failed: manifest check: this credential cannot check this repo; run `npx --yes benchrouter@latest setup`"));
     } else if (status === 503) {
       assert.ok(output.includes("doctor skipped (matters for this repo): manifest check: BenchRouter is unavailable or the request failed; retry later"));
     } else {
@@ -736,7 +736,7 @@ test("doctor accepts a local workflow before GitHub registers the first push", a
   assert.match(result.stdout, /BenchRouter doctor passed/);
 });
 
-test("init stores the runtime key at mode 0600 and writes the recorded app env template without secrets", async (t) => {
+test("init writes the recorded app env template without secrets", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-init-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, ".benchrouter"), { recursive: true });
@@ -772,9 +772,6 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
           scripts: LOCAL_SCRIPTS,
           dev_dependencies: []
         },
-        setup_api_keys: {
-          production: { key: "br_live_runtime_fixture_for_cli_tests" }
-        }
       }
     }
   });
@@ -794,8 +791,6 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
       "openai",
       "--provider-ref",
       "gpt-4o-mini-2024-07-18",
-      "--api-key-env",
-      "OPENAI_API_KEY",
       "--base-url-env",
       "OPENAI_BASE_URL",
       "--api-family",
@@ -818,23 +813,7 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
   // EVAL-012: the setup request carries the call site's base URL env and API family together.
   assert.deepEqual(setupServer.requests[0].body.route.call_site, { base_url_env: "OPENAI_BASE_URL", api_family: "openai_chat_completions" });
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(!result.stdout.includes("br_live_runtime_fixture_for_cli_tests"));
-  assert.ok(!result.stderr.includes("br_live_runtime_fixture_for_cli_tests"));
-  assert.ok(result.stdout.includes("API key br_live_runtime_… saved to .benchrouter/runtime-key."));
-  assert.ok(result.stdout.includes("gh secret set OPENAI_API_KEY < .benchrouter/runtime-key"));
-  assert.ok(result.stdout.includes("vercel env add OPENAI_API_KEY production --sensitive < .benchrouter/runtime-key"));
-  assert.ok(result.stdout.includes("fly secrets import"));
-  const localKeyCommand = result.stdout.split("\n").find((line) => line.startsWith("  (git check-ignore -q -- .env"));
-  assert.ok(localKeyCommand?.includes("OPENAI_API_KEY"));
-  assert.notEqual(spawnSync("sh", ["-c", localKeyCommand], { cwd: root }).status, 0);
-  assert.equal(existsSync(path.join(root, ".env")), false);
-  await writeFile(path.join(root, ".gitignore"), "/.env\n");
-  const localEnv = path.join(root, ".env");
-  await writeFile(localEnv, "PORT=3000", { mode: 0o644 });
-  assert.equal(spawnSync("sh", ["-c", localKeyCommand], { cwd: root }).status, 0);
-  assert.equal(await readFile(localEnv, "utf8"), "PORT=3000\nOPENAI_API_KEY=br_live_runtime_fixture_for_cli_tests\n");
-  if (process.platform !== "win32") assert.equal((await stat(localEnv)).mode & 0o777, 0o600);
-  assert.ok(result.stdout.includes("rm -- .benchrouter/runtime-key"));
+  assert.doesNotMatch(result.stdout, /br_live_|gh secret set/);
   assert.doesNotMatch(result.stdout, /BENCHROUTER_EVAL_API_KEY/);
   assert.match(result.stdout, /Tell your coding agent: read \.benchrouter\/SETUP_README\.md/);
   assert.match(result.stdout, /evaluation PR, eval evidence, scorer, calibration, and later activation/);
@@ -845,9 +824,7 @@ test("init stores the runtime key at mode 0600 and writes the recorded app env t
   assert.equal(existsSync(path.join(root, ".benchrouter/bootstrap.mjs")), false);
   assert.match(result.stdout, /deleted \.benchrouter\/bootstrap\.mjs/);
   const keyPath = path.join(root, ".benchrouter/runtime-key");
-  assert.ok((await readFile(keyPath, "utf8")) === "br_live_runtime_fixture_for_cli_tests");
-  if (process.platform === "win32") assert.match(result.stderr, /is not owner-restricted on Windows/);
-  else assert.equal((await stat(keyPath)).mode & 0o777, 0o600);
+  assert.equal(existsSync(keyPath), false);
   assert.equal(spawnSync("git", ["-C", root, "check-ignore", "-q", ".benchrouter/runtime-key"]).status, 0);
 
   const templatePath = path.join(root, ".env.example");
@@ -927,9 +904,6 @@ routes:
         ],
         package_json: { scripts: {}, dev_dependencies: [] },
         runtime_env: {},
-        ...(requestIndex < 2
-          ? { setup_api_keys: { production: { key: "br_live_add_route" } } }
-          : { keys_already_provisioned: true })
       }
     })
   });
@@ -959,18 +933,18 @@ routes:
   assert.equal(setupServer.requests[1].body.routes.length, 1);
 
   const keyPath = path.join(root, ".benchrouter/runtime-key");
-  assert.ok((await readFile(keyPath, "utf8")) === "br_live_add_route");
+  assert.equal(existsSync(keyPath), false);
   const scorerPath = path.join(root, ".benchrouter/scorer.summarize.js");
   await rm(scorerPath);
   const second = await runCli(command, root);
   assert.equal(second.status, 0, second.stderr);
-  assert.ok((await readFile(keyPath, "utf8")) === "br_live_add_route");
+  assert.equal(existsSync(keyPath), false);
   assert.equal(await readFile(scorerPath, "utf8"), "export const summarize = true;\n");
   assert.equal(await readFile(path.join(root, ".benchrouter/benchrouter.yml"), "utf8"), merged);
   assert.equal(setupServer.requests.length, 4);
 });
 
-test("init with a key file in the way leaves the kit and manifest untouched", async (t) => {
+test("init leaves an existing key file untouched while installing the kit", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "benchrouter-cli-key-reservation-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   await mkdir(path.join(root, ".benchrouter"));
@@ -997,14 +971,10 @@ test("init with a key file in the way leaves the kit and manifest untouched", as
     "--api-url", setupServer.url
   ], root);
 
-  assert.equal(result.status, 1);
-  assert.match(result.stderr, /Move the existing key/);
-  assert.deepEqual(setupServer.requests.map((request) => request.body.dry_run), [true]);
-  assert.equal(await readFile(packagePath, "utf8"), "{}\n");
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(setupServer.requests.length, 2);
   assert.ok((await readFile(keyPath, "utf8")) === "br_live_unimported_fixture");
-  for (const file of ["benchrouter.yml", "README.md", ".gitignore"]) {
-    assert.equal(existsSync(path.join(root, ".benchrouter", file)), false, file);
-  }
+  assert.equal(existsSync(path.join(root, ".benchrouter", "benchrouter.yml")), true);
 });
 
 test("init does not commit the server packet before local file application succeeds", async (t) => {
@@ -1168,7 +1138,7 @@ test("init gives an actionable initial-setup key expiry error", async (t) => {
   assert.equal(result.status, 1);
   assert.equal(
     result.stderr,
-    "Setup access expired. Refresh it at https://benchrouter.com/cli and run init again.\n" +
+    "Setup access expired. Run setup github with the same route options.\n" +
       "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(setupServer.requests.length, 1);
@@ -1209,7 +1179,7 @@ test("init sends expired add-route setup scope back to the add-route flow", asyn
   assert.equal(result.status, 1);
   assert.equal(
     result.stderr,
-    "Setup access expired. Refresh it at https://benchrouter.com/cli/new and run init again.\n" +
+    "Setup access expired. Run setup github with the same route options.\n" +
       "If BenchRouter's docs don't explain this, report it: npx --yes benchrouter@latest feedback --kind doc_gap '<what happened>'\n"
   );
   assert.equal(setupServer.requests.length, 1);
@@ -2239,7 +2209,6 @@ routes:
         files: [{ path: ".benchrouter/benchrouter.yml", content: existingManifest.replace("name: Local Chat Name", "name: Server Chat") }],
         package_json: { scripts: {}, dev_dependencies: [] },
         runtime_env: {},
-        setup_api_keys: { production: { key: "br_live_api_family_merge" } }
       }
     }
   });

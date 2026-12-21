@@ -86,9 +86,7 @@ async function fetchRepoJson(apiUrl, pathname, token, label) {
     const failed = error.body;
     const { code, message } = responseError(failed, error.text);
     if (["read_scope_expired", "read_token_invalid", "read_token_missing"].includes(code)) {
-      const authorizeUrl = failed?.error?.authorize_url ?? failed?.authorize_url;
-      const url = typeof authorizeUrl === "string" ? authorizeUrl : "https://benchrouter.com/cli";
-      throw new Error(`BenchRouter repo access expired or is invalid. Open ${url} to create a new repo token.`);
+      throw new Error("BenchRouter repo access expired or is invalid. Run benchrouter setup to sign in again.");
     }
     const login = token.startsWith(ACCOUNT_CONTROL_TOKEN_PREFIX);
     if (login && isRepoAccessStale(error)) {

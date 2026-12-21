@@ -1,6 +1,6 @@
 import { controlFlagsEntry, unknownControlFlags } from "./control-flags.mjs";
 import { readFile, writeFile } from "node:fs/promises";
-import { DEFAULT_API_URL, normalizeRepoFullName, saveAccountToken, saveAdminToken, saveRepoToken, setupKeyPrefix } from "./config.mjs";
+import { normalizeRepoFullName, pendingGitHubSetup, saveAccountToken, saveAdminToken, saveRepoToken } from "./config.mjs";
 import { adminPaths, adminKeysMintBrowserSessionRequired, customerPaths, publicPaths } from "./control-api.mjs";
 import {
   accountClient,
@@ -302,18 +302,77 @@ async function runRepos(ctx) {
   return emit(ctx, body, () => render.renderReposList(body));
 }
 
-function setupInstructions(text, key, apiUrl) {
-  if (typeof text !== "string") return undefined;
-  // The API's setupInitCommand renders the key on a dedicated continuation line.
-  const keyFlag = `--setup-key ${key}`;
-  const keyLine = keyFlag + " \\";
-  const replacement = apiUrl === DEFAULT_API_URL ? [] : [`  --api-url ${shellQuote(apiUrl)} \\`];
-  const lines = text.split("\n").flatMap((line) => line.trim() === keyLine ? replacement : [line]);
-  return redactIssuedSetupKey(lines.join("\n"), key);
+function redactIssuedSetupKey(text, key) {
+  return typeof text === "string" ? text.replaceAll(key, "[redacted]") : undefined;
 }
 
-function redactIssuedSetupKey(text, key) {
-  return typeof text === "string" ? text.replaceAll(key, setupKeyPrefix(key) + "…") : undefined;
+export async function createRepoSetup(ctx, initialize = false) {
+  const repoFullName = requireRepoFullName(ctx, "setup create");
+  let repositoryId = optionValue(ctx, "repository-id", "setup create");
+  const installationIdArg = optionValue(ctx, "installation-id", "setup create");
+  const intent = ctx.stringArg("intent", "initial");
+  if ((repositoryId === undefined) !== (installationIdArg === undefined)) {
+    return ctx.usage(1, "setup create", "Pass --repository-id and --installation-id together, or neither to look both up from --repo.");
+  }
+  let installationId;
+  if (installationIdArg !== undefined) {
+    installationId = Number(installationIdArg);
+    if (!Number.isInteger(installationId) || installationId <= 0 || String(installationId) !== installationIdArg) {
+      return ctx.usage(1, "setup create", "--installation-id must be a positive integer.");
+    }
+  }
+  if (intent !== "initial" && intent !== "new_route") {
+    return ctx.usage(1, "setup create", "--intent must be initial or new_route.");
+  }
+  const { apiUrl, token: loginToken } = accountClient(ctx);
+  if (initialize) {
+    const pending = pendingGitHubSetup(repoFullName, apiUrl, loginToken, intent);
+    if (pending) return pending;
+  }
+  if (repositoryId === undefined) {
+    ({ repositoryId, installationId } = await resolveSetupRepository(ctx, repoFullName));
+  }
+  await requireMutationConfirmation(
+    ctx,
+    render.mutationSummary("Create setup session", `repo=${repoFullName} intent=${intent}`)
+  );
+  const body = await accountRequest(
+    ctx,
+    customerPaths.setupSessionCreate({ repositoryId, repoFullName, installationId, intent })
+  );
+  const { setup_session: session, setup_code: key, linked_group: group } = body;
+  if (!Number.isFinite(Date.parse(session?.setup_expires_at))) {
+    ctx.fail("BenchRouter returned a setup session without a valid expiry.");
+  }
+  try {
+    await saveRepoToken(repoFullName, key, { apiUrl, pendingInitUntil: session.setup_expires_at, loginToken, intent });
+  } catch (error) {
+    const detail = error instanceof Error ? `: ${error.message}` : "";
+    ctx.fail(`Could not save repository access in private local config${detail}. Resolve the error and rerun setup create.`);
+  }
+  const payload = {
+    ok: true,
+    setup_session: {
+      id: redactIssuedSetupKey(session.id, key),
+      repo_full_name: repoFullName,
+      installation_id: installationId,
+      status: redactIssuedSetupKey(session.status, key),
+      setup_expires_at: session.setup_expires_at,
+      read_expires_at: redactIssuedSetupKey(session.read_expires_at, key)
+    },
+  };
+  if (group) {
+    payload.linked_group = {
+      group_id: redactIssuedSetupKey(group.group_id, key),
+      short_name: redactIssuedSetupKey(group.short_name, key),
+      message: redactIssuedSetupKey(group.message, key)
+    };
+  }
+  if (initialize) {
+    if (payload.linked_group?.message) process.stdout.write(payload.linked_group.message + "\n");
+    return { token: key, kind: "setup", source: "config" };
+  }
+  return emit(ctx, payload, () => render.renderSetupSessionCreate(payload));
 }
 
 async function runSetup(ctx) {
@@ -326,67 +385,7 @@ async function runSetup(ctx) {
     return emit(ctx, body, () => render.renderSetupStatus(body));
   }
   if (sub === "create") {
-    const repoFullName = requireRepoFullName(ctx, "setup create");
-    let repositoryId = optionValue(ctx, "repository-id", "setup create");
-    const installationIdArg = optionValue(ctx, "installation-id", "setup create");
-    const intent = ctx.stringArg("intent", "initial");
-    if ((repositoryId === undefined) !== (installationIdArg === undefined)) {
-      return ctx.usage(1, "setup create", "Pass --repository-id and --installation-id together, or neither to look both up from --repo.");
-    }
-    let installationId;
-    if (installationIdArg !== undefined) {
-      installationId = Number(installationIdArg);
-      if (!Number.isInteger(installationId) || installationId <= 0 || String(installationId) !== installationIdArg) {
-        return ctx.usage(1, "setup create", "--installation-id must be a positive integer.");
-      }
-    }
-    if (intent !== "initial" && intent !== "new_route") {
-      return ctx.usage(1, "setup create", "--intent must be initial or new_route.");
-    }
-    if (repositoryId === undefined) {
-      ({ repositoryId, installationId } = await resolveSetupRepository(ctx, repoFullName));
-    }
-    await requireMutationConfirmation(
-      ctx,
-      render.mutationSummary("Create setup session", `repo=${repoFullName} intent=${intent}`)
-    );
-    const body = await accountRequest(
-      ctx,
-      customerPaths.setupSessionCreate({ repositoryId, repoFullName, installationId, intent })
-    );
-    const { setup_session: session, setup_code: key, linked_group: group } = body;
-    const { apiUrl } = accountClient(ctx);
-    if (!Number.isFinite(Date.parse(session?.setup_expires_at))) {
-      ctx.fail("BenchRouter returned a setup session without a valid expiry.");
-    }
-    try {
-      await saveRepoToken(repoFullName, key, { apiUrl, pendingInitUntil: session.setup_expires_at });
-    } catch (error) {
-      const detail = error instanceof Error ? `: ${error.message}` : "";
-      ctx.fail(`Could not save the setup key in private local config${detail}. Resolve the error and rerun setup create.`);
-    }
-    const payload = {
-      ok: true,
-      setup_session: {
-        id: redactIssuedSetupKey(session.id, key),
-        repo_full_name: repoFullName,
-        installation_id: installationId,
-        status: redactIssuedSetupKey(session.status, key),
-        setup_expires_at: session.setup_expires_at,
-        read_expires_at: redactIssuedSetupKey(session.read_expires_at, key)
-      },
-      setup_key_prefix: setupKeyPrefix(key),
-      command: setupInstructions(body.command, key, apiUrl),
-      prompt: setupInstructions(body.prompt, key, apiUrl)
-    };
-    if (group) {
-      payload.linked_group = {
-        group_id: redactIssuedSetupKey(group.group_id, key),
-        short_name: redactIssuedSetupKey(group.short_name, key),
-        message: redactIssuedSetupKey(group.message, key)
-      };
-    }
-    return emit(ctx, payload, () => render.renderSetupSessionCreate(payload));
+    return createRepoSetup(ctx);
   }
   if (sub === "session") {
     if (ctx.args._[2] !== "show") return unknown(ctx, "setup session", ctx.args._[2]);

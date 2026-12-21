@@ -95,7 +95,7 @@ const errors = [
   [400, { error: { code: "invalid_feedback", field: "context.command", message: "REMOTE_SECRET" } }, "Invalid feedback field: context.command"],
   [400, { error: { code: "invalid_feedback", field: "REMOTE_SECRET" } }, "Invalid feedback. Check"],
   ...["auth_required", "control_token_invalid", "control_token_expired"].map((code) => [401, { error: { code, message: "REMOTE_SECRET" } }, "Run `npx --yes benchrouter@latest setup`"]),
-  ...["read_token_invalid", "read_scope_expired"].map((code) => [401, { error: code }, "setup key is invalid or expired"]),
+  ...["read_token_invalid", "read_scope_expired"].map((code) => [401, { error: code }, "access is invalid or expired"]),
   [403, { error: { code: "access_changed", message: "REMOTE_SECRET" } }, "access changed"],
   [413, { error: { code: "payload_too_large", message: "REMOTE_SECRET" } }, "exceeds 64 KiB"],
   [429, { error: { code: "feedback_limit_reached", message: "REMOTE_SECRET" } }, "20 per person per 24 hours", { "retry-after": "60" }],

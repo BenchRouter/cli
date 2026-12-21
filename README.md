@@ -52,7 +52,7 @@ npx --yes benchrouter@latest doctor --full
 ```
 
 `login` authorizes the CLI once in your browser. After that, `init`, `upgrade`,
-`doctor` and the read commands use the login. The first route in a new repository needs a setup key.
+`doctor` and the read commands use the login.
 `doctor` and `upgrade` end with one line that says what is left, for example
 `Done: kit 0.1.0 · 3 routes OK · nothing left to do`.
 
@@ -63,12 +63,10 @@ Select your GitHub account and grant access to the repository. For the account
 `example-org`, BenchRouter prints
 `https://github.com/apps/benchrouter/installations/new?suggested_target_id=example-org`.
 
-Run `benchrouter login`, then `benchrouter repos refresh`. Check that `benchrouter repos list`
-shows the repository. If the repository has no BenchRouter group, run
-`benchrouter setup create --repo owner/repo --yes` then run `init` from the repository root. The CLI loads the setup key from private local config.
+Run `benchrouter setup` to sign in. From the repository root, prepare the repository and register your route in one command.
 
 ```bash
-npx --yes benchrouter@latest init \
+npx --yes benchrouter@latest setup github --yes \
   --route group/route \
   --name "Route Name" \
   --original-model provider/model \
@@ -76,14 +74,8 @@ npx --yes benchrouter@latest init \
   --api-family openai_chat_completions
 ```
 
-`init` uses your login (`benchrouter login`) for a repository that already has a
-BenchRouter group. The first route of a repository with no group needs a setup key
-from `benchrouter setup create --repo owner/repo --yes`; a login-only init there stops
-with `repo_not_found`. Pass `--repo owner/repo` to select the repository
-explicitly, even if it matches the GitHub origin remote. Omit it to use that
-remote. A setup key from the BenchRouter setup
-page also works: pass `--setup-key br_setup_...` or set `BENCHROUTER_SETUP_KEY`.
-An explicit setup key is used instead of the login. `--route` takes the route key;
+For an existing group, `init` uses your login directly. Pass `--repo owner/repo` to
+select the repository or omit it to use the GitHub origin. `--route` takes the route key.
 `--route-id` is its deprecated old name and prints a note.
 
 Pass `--eval-command "pnpm run test:customer"` only when an existing customer
@@ -206,12 +198,10 @@ Before the first reference run there is no measured spend, so only
 `max_cost_per_call_usd` as unknown fields. The generated workflow runs `argv` without a shell. It receives only
 the declared customer secrets and the scoped BenchRouter eval contract.
 
-A setup key is scoped to one GitHub repository. Get it from `setup create` or the signed-in BenchRouter setup page. When init creates an API key, it saves it
+When you switch the app, reuse the group's API key. If needed, run
+`benchrouter keys create --group-id <group-id> --yes`. The CLI saves the key
 to the Git-ignored `.benchrouter/runtime-key` with mode 0600 on Unix and prints
 only its prefix. On Windows, the file is not owner-restricted. Pass `--api-key-env OPENAI_API_KEY` or the name your app already uses.
-The CLI can also infer the name from an existing env example when it matches
-the `--base-url-env` prefix. Otherwise, replace the printed placeholder
-`BENCHROUTER_API_KEY` with your app's variable name.
 
 Use the command for your app's secret store. Before deleting the temporary file, you can also save the key for local testing.
 
@@ -252,11 +242,7 @@ workflow uses GitHub OIDC with `id-token: write` to get a short-lived eval token
 Do not create `BENCHROUTER_EVAL_API_KEY`.
 
 The read commands (`status`, `frontier`, `failures`, `explain`) use your login,
-like `init`. Without a login they accept a setup key that `setup create` saved
-for the repository. If you pass a setup key to `init` explicitly, the CLI saves it
-only when you approve. Pass `--save-token`, or approve the interactive prompt, to
-keep it for this repository on the current computer, or keep
-`BENCHROUTER_SETUP_KEY` set.
+or the private repository session saved during setup.
 
 The generated files include `.benchrouter/SETUP_README.md`. Read that file
 before changing the call site, eval cases, or scorer.
@@ -334,12 +320,11 @@ Anthropic SDK adds its own `/v1/messages` path. A route without
 Both phases send the exact `.benchrouter/benchrouter.yml` text to the read-only
 server manifest check when the repo is known. Doctor prefers your account login
 (`--account-token`, `BENCHROUTER_ACCOUNT_TOKEN`, or saved login), then uses the
-repo setup key (`--setup-key`, `BENCHROUTER_SETUP_KEY`, or `init --save-token`).
+saved repository access.
 Runtime and admin keys cannot authenticate this check. Manifests over 256 KiB
 fail locally. Server manifest errors fail doctor; checks the server did not run
 are skipped. Missing credentials or a network/server failure produce a skipped
-check. Rejected credentials fail with instructions to log in or use the repo's
-setup key. `--route` also filters the server check.
+check. Sign in again if access is refused. `--route` also filters the server check.
 
 Add `--live-chat-completions` only to opt into a billable synthetic Chat Completions diagnostic. An inherited `BENCHROUTER_API_KEY` alone does not opt in. This diagnostic does not verify the application request contract; use an authorized application smoke for that. Native Anthropic and Responses calls need their own application smoke.
 It labels each external check as passed, failed, or skipped. A doctor pass only
@@ -559,7 +544,7 @@ works only for the API origin it was made for; a login saved before the CLI
 recorded origins counts as made for `https://api.benchrouter.com`. Proposal/admin
 commands use a `bradm_` admin token (`--admin-token`, then
 `BENCHROUTER_ADMIN_TOKEN`, then private local config). `init` and the repo-read
-commands use the account login, or a repository setup key when one is passed.
+commands use your login or saved repository access.
 API keys never authorize control-plane commands.
 
 Mutations print their plan (`Plan: <action>: <details>`) and then prompt unless
@@ -610,10 +595,9 @@ and key metadata. Use `keys create --group-id <id> --yes --stdout` to pipe
 only the key to another command. The CLI refuses `--stdout` when stdout is a
 terminal. `keys list --group-id <id>` lists one group's keys.
 
-`setup create` starts a setup session and saves the key in private local config
-for the repository. Run the printed `init` command from the repository root.
-With `--yes --json`, stdout contains the session, key prefix, command, and agent
-prompt. The command and prompt use the saved key.
+Use `setup github --yes` with your route options. To prepare a repository separately,
+run `setup create` and then `init`. The CLI saves access privately. JSON output includes
+the session metadata and any linked group.
 `setup create` looks up the repository ID and the GitHub App installation ID for
 `--repo` (or the current git remote) from your synced GitHub access, as
 `repos list` shows them. If the repository is missing, `setup create` and
@@ -627,8 +611,7 @@ To add a route to a repository that already has BenchRouter:
 2. Rerun `init` with the new route's `--route`, `--name`, `--original-model`,
    `--api-family` and `--base-url-env`. Include `--eval-pack` for a
    repository-executable eval. `init` adds the route to `benchrouter.yml` and
-   keeps the existing routes. (`benchrouter setup create --intent new_route`
-   saves a setup key for the next init on this repository.)
+   keeps the existing routes.
 3. Commit the changes and open a pull request.
 
 `blocks list` prints one line per block that stops evaluations: its kind, scope,
@@ -664,25 +647,19 @@ All read commands accept `--json` for scripts and agents.
 
 ## Credentials and configuration
 
-`init` and the read commands resolve credentials in this order:
-
-1. `--setup-key br_setup_...`
-2. `--account-token br_ctrl_...`
-3. `BENCHROUTER_SETUP_KEY`
-4. For `init`, the unexpired key that `setup create` saved for this repository
-5. `BENCHROUTER_ACCOUNT_TOKEN`, then the login that `benchrouter login` saved
-6. A key that `setup create` or `init --save-token` saved for this repository
+Run `benchrouter setup` to approve a login in your browser. The CLI keeps repository access
+private. For a new route, `setup github` uses that login to prepare the repository, saves the
+session, and runs `init`. After registration, reads use your login.
 
 With the login, the read commands name the repository in a `repo_full_name`
 query parameter, because one login covers every repository you can see.
 
-Saved setup keys are scoped to their repository and API URL. Credential files
+Saved sessions apply to one repository and API URL. Credential files
 use owner-only mode `0600` on Unix. Set `BENCHROUTER_CONFIG_DIR` to move the entire
 configuration root. Tests and automation should always set this variable to a
 temporary directory.
 
-The CLI does not write API keys to disk. It never saves a setup token unless
-the user approves the write.
+Only create an API key when switching the app. Move it to your secret store and remove the temporary file.
 
 ## Model IDs
 
