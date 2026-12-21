@@ -28,6 +28,8 @@ const installUrl = "https://github.com/apps/benchrouter/installations/new";
 
 const createBody = JSON.parse(await readFile(new URL("./fixtures/setup-packet/setup-session-create.json", import.meta.url), "utf8"));
 const setupCode = createBody.setup_code;
+const approvalRequired = await readFile(new URL("./fixtures/setup-packet/model-replacement-confirmation-required.json", import.meta.url), "utf8");
+const approvedPacket = await readFile(new URL("./fixtures/setup-packet/approved.json", import.meta.url), "utf8");
 
 async function isolatedConfig(t) {
   const config = await mkdtemp(path.join(os.tmpdir(), "benchrouter-setup-config-"));
@@ -40,7 +42,7 @@ function assertNoKey(result, key = setupCode) {
   assert.equal(result.stderr.includes(key), false, "stderr contains the setup key");
 }
 
-async function server(t, { repos = JSON.stringify(reposBody), refreshed = repos, session = createBody } = {}) {
+async function server(t, { repos = JSON.stringify(reposBody), refreshed = repos, session = createBody, packets = [], onList } = {}) {
   const requests = [];
   let refreshedOnce = false;
   const listener = createServer(async (request, response) => {
@@ -48,15 +50,19 @@ async function server(t, { repos = JSON.stringify(reposBody), refreshed = repos,
     for await (const chunk of request) raw += chunk;
     requests.push({ method: request.method, url: request.url, body: raw ? JSON.parse(raw) : null, authorization: request.headers.authorization });
     if (request.url === "/v1/control/setup-packet") {
-      response.writeHead(409, { "content-type": "application/json" });
-      response.end(recordedPacketError);
+      const packet = packets.shift() ?? recordedPacketError;
+      response.writeHead(packet === approvedPacket ? 200 : 409, { "content-type": "application/json" });
+      response.end(packet);
       return;
     }
     response.writeHead(200, { "content-type": "application/json" });
     if (request.url === "/v1/setup/repos/refresh") {
       refreshedOnce = true;
       response.end('{"ok":true}');
-    } else if (request.url === "/v1/setup/repos") response.end(refreshedOnce ? refreshed : repos);
+    } else if (request.url === "/v1/setup/repos") {
+      await onList?.();
+      response.end(refreshedOnce ? refreshed : repos);
+    }
     else response.end(JSON.stringify({
       ...session,
       setup_session: { ...session.setup_session, setup_expires_at: new Date(Date.now() + 60_000).toISOString() }
@@ -213,4 +219,51 @@ test("setup github uses private repository access for the init preview", { timeo
   assert.equal(api.requests[3].authorization, `Bearer ${setupCode}`);
   await runCli(t, [...command.slice(0, -1), "br_ctrl_other_fixture"], config);
   assert.equal(api.requests.filter(r => r.url === "/v1/setup/sessions").length, 2);
+});
+
+test("setup github resumes approval, applies the route and releases the pending session", { timeout: 4900 }, async (t) => {
+  const config = await isolatedConfig(t);
+  const api = await server(t, { repos: recordedRepos, packets: [approvalRequired, approvedPacket, approvedPacket] });
+  const login = "br_ctrl_recorded_fixture";
+  await writeFile(path.join(config, "account.json"), JSON.stringify({ token: login, api_origin: api.url }), { mode: 0o600 });
+  const model = "grok-4-1-fast-reasoning-latest";
+  const options = ["--repo", "example/exampleapp", "--route", "exampleapp/request-router", "--name", "Speaker Mapping",
+    "--original-model", model, "--provider-id", "xai", "--provider-ref", model, "--base-url-env", "OPENAI_BASE_URL",
+    "--api-family", "openai_chat_completions", "--api-url", api.url];
+  const command = ["setup", "github", "--yes", ...options];
+  const blocked = await runCli(t, command, config);
+  assert.equal(blocked.status, 1);
+  assert.match(blocked.stderr, /setup\/authorize/);
+  assertNoKey(blocked);
+  const approved = await runCli(t, command, config);
+  assert.equal(approved.status, 0, approved.stderr);
+  assertNoKey(approved);
+  const manifest = await readFile(path.join(config, ".benchrouter/benchrouter.yml"), "utf8");
+  assert.match(manifest, /x-ai\/grok-4\.3/);
+  assert.deepEqual(api.requests.map(r => r.authorization), [login, login, setupCode, setupCode, setupCode].map(key => `Bearer ${key}`));
+  assert.deepEqual(api.requests.slice(2).map(r => r.body.dry_run), [true, true, undefined]);
+  await runCli(t, ["init", "--dry-run", ...options], config);
+  assert.equal(api.requests.at(-1).url, "/v1/control/setup-packet");
+  assert.equal(api.requests.at(-1).authorization, `Bearer ${login}`);
+});
+
+test("a login change during repository lookup cannot rebind setup or authorize the next init", { timeout: 4900 }, async (t) => {
+  const config = await isolatedConfig(t);
+  const first = "br_ctrl_recorded_fixture";
+  const second = "br_ctrl_other_fixture";
+  const signIn = token => writeFile(path.join(config, "account.json"), JSON.stringify({ token, api_origin: api.url }), { mode: 0o600 });
+  const api = await server(t, { repos: recordedRepos, onList: () => signIn(second) });
+  await signIn(first);
+  const repo = "example/exampleapp";
+  const created = await runCli(t, ["setup", "create", "--repo", repo, "--yes", "--api-url", api.url], config);
+  assert.equal(created.status, 0, created.stderr);
+  assert.deepEqual(api.requests.map(r => r.authorization), [`Bearer ${first}`, `Bearer ${first}`]);
+  const init = ["init", "--repo", repo, "--route", "exampleapp/chat", "--name", "Chat", "--original-model",
+    "openai/gpt-4o-mini", "--dry-run", "--api-url", api.url];
+  await runCli(t, init, config);
+  assert.equal(api.requests.at(-1).url, "/v1/control/setup-packet");
+  assert.equal(api.requests.at(-1).authorization, `Bearer ${second}`);
+  await signIn(first);
+  await runCli(t, init, config);
+  assert.equal(api.requests.at(-1).authorization, `Bearer ${setupCode}`);
 });

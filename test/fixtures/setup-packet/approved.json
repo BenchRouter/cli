@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "repo_full_name": "example/exampleapp",
+  "installation_id": 129878662,
+  "setup_packet": {
+    "repo_full_name": "example/exampleapp",
+    "files": [
+      {
+        "path": ".benchrouter/benchrouter.yml",
+        "action": "create_or_update",
+        "description": "BenchRouter config file imported by the control plane.",
+        "content": "version: 1\n\nproduct:\n  slug: \"exampleapp\"\n  repo: \"example/exampleapp\"\n  default_branch: \"main\"\n\nroutes:\n  - id: \"request-router\"\n    route_id: \"exampleapp/request-router\"\n    name: \"Speaker Mapping\"\n    code_refs: [] # TODO: files/symbols that consume this route's output\n    metadata:\n      # TODO: code-consumed | human-read | neither-defensible\n      eval_archetype: \"\"\n    call_site:\n      base_url_env: \"OPENAI_BASE_URL\"\n      api_family: \"openai_chat_completions\"\n      provider_id: \"xai\"\n      provider_ref: \"grok-4-1-fast-reasoning-latest\"\n    baseline:\n      model: \"x-ai/grok-4.3\"\n    eval_pack:\n      id: \"request_router_v1\"\n      config_path: \".benchrouter/benchrouter.yml\"\n      workflow: \".github/workflows/benchrouter-evals.yml\"\n      command: \"node .benchrouter/bootstrap.mjs run\"\n      scorer: \".benchrouter/scorer.request-router.js\"\n      result_schema: \"benchrouter.result.v1\"\n      case_refs:\n        - \".benchrouter/cases.request-router.json\"\n",
+        "sha256": "58e126c9902021cebda389f03983e523139eaa544f26ab679d8d7785da13ad03"
+      }
+    ],
+    "package_json": {
+      "scripts": {
+        "benchrouter:capture": "npx --yes benchrouter@latest capture",
+        "benchrouter:calibrate": "npx --yes benchrouter@latest calibrate"
+      },
+      "dev_dependencies": []
+    }
+  }
+}

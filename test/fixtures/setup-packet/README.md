@@ -8,3 +8,8 @@ The replay uses example repositories. The recorded responses contain no credenti
 
 `setup-session-create.json` records a real-D1 setup session response. The key,
 session ID, and repository identifiers use fixture values.
+
+
+`approved.json` keeps the manifest and package metadata from the server's real-D1
+retired-model approval replay for example/exampleapp. The replay uses OPENAI_BASE_URL
+and openai_chat_completions. Both preview and apply return the approved baseline.

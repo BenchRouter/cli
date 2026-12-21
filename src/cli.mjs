@@ -124,7 +124,7 @@ if (Object.hasOwn(LOCAL_COMMAND_FLAGS, command)) {
     ...args._.filter((value) => typeof value === "string" && value.startsWith("-") && value.length > 1)
   ];
   if (unknownFlags.length > 0) {
-    usage(1, command, `Unknown flag${unknownFlags.length > 1 ? "s" : ""} for benchrouter ${command}: ${[...new Set(unknownFlags)].join(", ")}. Nothing was changed.`);
+    usage(1, githubSetup ? "setup" : command, `Unknown flag${unknownFlags.length > 1 ? "s" : ""} for benchrouter ${githubSetup ? "setup github" : command}: ${[...new Set(unknownFlags)].join(", ")}. Nothing was changed.`);
   }
 }
 
@@ -212,10 +212,10 @@ async function init() {
     fail(error instanceof Error ? error.message : "Could not read BenchRouter credentials.");
   }
   if (!credential) {
-    fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, then rerun init.`);
+    fail(`Not signed in. Run \`${LOGIN_COMMAND}\`, then rerun ${githubSetup ? "setup github" : "init"}.`);
   }
   if (credential.pendingInitUntil && Date.parse(credential.pendingInitUntil) <= Date.now()) {
-    fail("Repository setup expired. Run setup create for this repository, then rerun init.", "setup_scope_expired");
+    fail("Repository setup expired. Run benchrouter setup github with the same route options.", "setup_scope_expired");
   }
   if (credential.kind === "account" && !repoFullName) {
     usage(1, "init", "Missing --repo and unable to detect one from git remote. Your login covers several repositories, so name one.");
@@ -277,7 +277,10 @@ async function init() {
   }
   if (githubSetup) {
     try {
-      credential = await createRepoSetup({ args, stringArg, fail, usage, confirmPrompt, detectGitHubRepo }, true);
+      credential = await createRepoSetup(
+        { args, stringArg, fail, usage, confirmPrompt, detectGitHubRepo },
+        { apiUrl, token: credential.token }
+      );
     } catch (error) {
       fail(error.message, error.code);
     }
@@ -897,13 +900,11 @@ async function fetchSetupPacketOnce({ apiUrl, credential, repoFullName, routeSpe
     const { code: errorCode, message: errorText } = responseError(parsed, responseText);
     if (credential.kind === "account") {
       if (isRepoAccessStale({ status: response.status, code: errorCode, message: errorText })) throw new StaleRepoAccess();
-      if (response.status === 401) fail(`BenchRouter did not accept your login. Run \`${LOGIN_COMMAND}\`, then rerun init.`);
+      if (response.status === 401) fail(`BenchRouter did not accept your login. Run \`${LOGIN_COMMAND}\`, then rerun ${githubSetup ? "setup github" : "init"}.`);
       // SETUP-001: a login adds routes to a repository's group; the first route needs a setup key.
       if (errorCode === "repo_not_found") {
         const repo = shellQuote(repoFullName);
-        fail(`repo_not_found: ${repoFullName} has no BenchRouter group yet, and a login cannot create one. Prepare the repository for the first route:\n` +
-          `  npx --yes benchrouter@latest setup create --repo ${repo} --yes\n` +
-          `Then rerun this init command. Later routes need only your login.`, errorCode);
+        fail(`repo_not_found: ${repoFullName} has no BenchRouter group yet. Run npx --yes benchrouter@latest setup github --repo ${repo} --yes with the same route options.`, errorCode);
       }
     }
     if (errorCode === "setup_code_expired" || errorCode === "setup_scope_expired") {

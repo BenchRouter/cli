@@ -39,6 +39,10 @@ function adminTokenPath() {
   return path.join(benchRouterConfigDir(), "admin.json");
 }
 
+function loginDigest(token) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
 export async function saveRepoToken(repoFullName, token, { apiUrl = DEFAULT_API_URL, pendingInitUntil, loginToken, intent } = {}) {
   assertRepoToken(token);
   const normalizedRepo = normalizeRepoFullName(repoFullName);
@@ -50,7 +54,7 @@ export async function saveRepoToken(repoFullName, token, { apiUrl = DEFAULT_API_
     token,
     api_url: apiUrl,
     pending_init_until: pendingInitUntil,
-    login_digest: loginToken && createHash("sha256").update(loginToken).digest("hex"),
+    login_digest: loginToken && loginDigest(loginToken),
     intent,
     saved_at: new Date().toISOString()
   });
@@ -72,7 +76,7 @@ export function resolveRepoToken(repoFullName, explicitToken, apiUrl = DEFAULT_A
 export function pendingGitHubSetup(repoFullName, apiUrl, loginToken, intent) {
   const saved = savedRepoToken(repoFullName, apiUrl);
   if (!(Date.parse(saved?.pendingInitUntil) > Date.now()) || saved.intent !== intent) return null;
-  if (saved.loginDigest !== createHash("sha256").update(loginToken).digest("hex")) return null;
+  if (saved.loginDigest !== loginDigest(loginToken)) return null;
   return { token: saved.token, kind: "setup", source: "config" };
 }
 
@@ -111,7 +115,7 @@ function apiOrigin(apiUrl) {
  * login (br_ctrl_) serves every repository the person can see, so no setup key is needed after
  * `benchrouter login`. Order: --setup-key, --account-token, BENCHROUTER_SETUP_KEY, then
  * BENCHROUTER_ACCOUNT_TOKEN or the saved login, then a setup key `init --save-token` saved.
- * For init, an unexpired key saved by setup create takes priority over an implicit login.
+ * Only a pending session from the same login can override that login during init.
  * Runtime keys are never accepted. Returns null when nothing is available.
  */
 export function resolveRepoCredential(repoFullName, { setupKey, accountToken, apiUrl, forInit = false } = {}) {
@@ -132,6 +136,10 @@ export function resolveRepoCredential(repoFullName, { setupKey, accountToken, ap
     saved = repoFullName ? resolveRepoToken(repoFullName, undefined, apiUrl) : null;
   } catch (error) {
     if (!account) throw error;
+  }
+  if (forInit && saved?.pendingInitUntil && (!account || saved.loginDigest !== loginDigest(account.token))) {
+    if (mismatch) throw mismatch;
+    return account ? { ...account, kind: "account" } : null;
   }
   if (account && !(Date.parse(saved?.pendingInitUntil) > Date.now())) return { ...account, kind: "account" };
   if (!saved && mismatch) throw mismatch;
